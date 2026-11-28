@@ -1,5 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -9,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { FifoIcon } from '../components/FifoIcon';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useFifo } from '../store/FifoContext';
@@ -17,7 +20,7 @@ import { FoodCategory, FoodItem, SortOption } from '../types/fifo';
 import { CATEGORIES } from '../utils/categories';
 import { getDaysRemaining } from '../utils/dateParser';
 import { FoodItemCard } from '../components/FoodItemCard';
-import { ItemActionSheet } from '../components/ItemActionSheet';
+import { useFifoTheme } from '../utils/theme';
 
 const FILTER_CATEGORIES: ('All' | FoodCategory)[] = [
   'All',
@@ -26,27 +29,191 @@ const FILTER_CATEGORIES: ('All' | FoodCategory)[] = [
 
 export default function KitchenInventoryScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useFifoTheme();
   const {
     items,
-    settings,
     viewMode,
     setViewMode,
     consumeItem,
-    markItemOpened,
-    moveItemToFreezer,
-    tossExpiredItem,
-    updateItem,
   } = useFifo();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | FoodCategory>('All');
   const [sortBy, setSortBy] = useState<SortOption>('expiry');
-  const [activeItemId, setActiveItemId] = useState<string | null>(null);
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [showFilterSheet, setShowFilterSheet] = useState(false);
 
-  const activeItem = useMemo(
-    () => items.find((i) => i.id === activeItemId) ?? null,
-    [items, activeItemId]
-  );
+  const filterSheetY = useRef(new Animated.Value(600)).current;
+  const filterBackdropOpacity = useRef(new Animated.Value(0)).current;
+
+  const openFilterSheetAnimated = () => {
+    if (Platform.OS !== 'web') {
+      Haptics.selectionAsync().catch(() => {});
+    }
+    filterSheetY.setValue(500);
+    filterBackdropOpacity.setValue(0);
+    setShowFilterSheet(true);
+    Animated.parallel([
+      Animated.timing(filterBackdropOpacity, {
+        toValue: 1,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+      Animated.timing(filterSheetY, {
+        toValue: 0,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const closeFilterSheetAnimated = () => {
+    Animated.parallel([
+      Animated.timing(filterBackdropOpacity, {
+        toValue: 0,
+        duration: 130,
+        useNativeDriver: true,
+      }),
+      Animated.timing(filterSheetY, {
+        toValue: 600,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      setShowFilterSheet(false);
+    });
+  };
+
+  const filterHandlePanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onMoveShouldSetPanResponderCapture: (_, gesture) =>
+        gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onPanResponderMove: (_, gesture) => {
+        if (gesture.dy > 0) {
+          filterSheetY.setValue(gesture.dy);
+        }
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy > 50 || gesture.vy > 0.5) {
+          closeFilterSheetAnimated();
+        } else {
+          Animated.spring(filterSheetY, {
+            toValue: 0,
+            tension: 140,
+            friction: 16,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+    })
+  ).current;
+
+  const params = useLocalSearchParams<{
+    addedName?: string;
+    addedDays?: string;
+    toastTitle?: string;
+    toastSub?: string;
+  }>();
+  const [addedToast, setAddedToast] = useState<{
+    title: string;
+    subtitle: string;
+  } | null>(null);
+  const toastPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const isDismissingToastRef = useRef(false);
+
+  const dismissToast = () => {
+    if (isDismissingToastRef.current) return;
+    isDismissingToastRef.current = true;
+    Animated.timing(toastPan, {
+      toValue: { x: 0, y: 90 },
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => {
+      setAddedToast(null);
+    });
+  };
+
+  const toastPanResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        Math.abs(gesture.dx) > 8 || gesture.dy > 8,
+      onPanResponderMove: (_, gesture) => {
+        if (isDismissingToastRef.current) return;
+        toastPan.setValue({
+          x: gesture.dx,
+          y: Math.max(0, gesture.dy),
+        });
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (isDismissingToastRef.current) return;
+        if (Math.abs(gesture.dx) > 70 || gesture.dy > 32) {
+          isDismissingToastRef.current = true;
+          const targetX =
+            Math.abs(gesture.dx) > 70 ? (gesture.dx > 0 ? 380 : -380) : 0;
+          const targetY = gesture.dy > 32 ? 110 : 0;
+          Animated.timing(toastPan, {
+            toValue: { x: targetX, y: targetY },
+            duration: 160,
+            useNativeDriver: true,
+          }).start(() => {
+            setAddedToast(null);
+          });
+        } else {
+          Animated.spring(toastPan, {
+            toValue: { x: 0, y: 0 },
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+    })
+  ).current;
+
+  useEffect(() => {
+    if (params.toastTitle) {
+      isDismissingToastRef.current = false;
+      toastPan.setValue({ x: 0, y: 0 });
+      setAddedToast({
+        title: params.toastTitle,
+        subtitle: params.toastSub || 'Saved to My Kitchen',
+      });
+      router.setParams({
+        toastTitle: undefined,
+        toastSub: undefined,
+      });
+
+      const timer = setTimeout(() => {
+        dismissToast();
+      }, 4200);
+      return () => clearTimeout(timer);
+    }
+
+    if (params.addedName) {
+      const parsedDays =
+        params.addedDays !== undefined ? Number(params.addedDays) : NaN;
+      const sub = !Number.isFinite(parsedDays)
+        ? 'Saved to My Kitchen'
+        : parsedDays === 0
+        ? 'Expires today'
+        : parsedDays < 0
+        ? `Expired ${Math.abs(parsedDays)}d ago`
+        : `Expires in ${parsedDays} ${parsedDays === 1 ? 'day' : 'days'}`;
+      isDismissingToastRef.current = false;
+      toastPan.setValue({ x: 0, y: 0 });
+      setAddedToast({
+        title: `Added ${params.addedName}`,
+        subtitle: sub,
+      });
+      router.setParams({ addedName: undefined, addedDays: undefined });
+
+      const timer = setTimeout(() => {
+        dismissToast();
+      }, 4200);
+      return () => clearTimeout(timer);
+    }
+  }, [params.addedName, params.addedDays, params.toastTitle, params.toastSub]);
 
   const urgentCount = useMemo(
     () => items.filter((i) => getDaysRemaining(i.expiryDate) <= 2).length,
@@ -67,17 +234,18 @@ export default function KitchenInventoryScreen() {
     });
 
     list.sort((a, b) => {
+      const dir = sortOrder === 'asc' ? 1 : -1;
       if (sortBy === 'expiry') {
-        return getDaysRemaining(a.expiryDate) - getDaysRemaining(b.expiryDate);
+        return (getDaysRemaining(a.expiryDate) - getDaysRemaining(b.expiryDate)) * dir;
       }
       if (sortBy === 'name') {
-        return a.name.localeCompare(b.name);
+        return a.name.localeCompare(b.name) * dir;
       }
-      return a.category.localeCompare(b.category);
+      return a.category.localeCompare(b.category) * dir;
     });
 
     return list;
-  }, [items, searchQuery, selectedCategory, sortBy]);
+  }, [items, searchQuery, selectedCategory, sortBy, sortOrder]);
 
   // Pair items for 2-column tile grid
   const tileRows = useMemo(() => {
@@ -88,25 +256,45 @@ export default function KitchenInventoryScreen() {
     return rows;
   }, [filteredItems]);
 
-  const cycleSortOption = () => {
-    if (Platform.OS !== 'web') {
-      Haptics.selectionAsync().catch(() => {});
-    }
-    if (sortBy === 'expiry') setSortBy('name');
-    else if (sortBy === 'name') setSortBy('category');
-    else setSortBy('expiry');
+  const openFilterSheet = () => {
+    openFilterSheetAnimated();
   };
 
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, 14) }]}>
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: colors.bg, paddingTop: Math.max(insets.top, 14) },
+      ]}
+    >
       {/* Top Header */}
       <View style={styles.headerContainer}>
-        <View>
-          <View style={styles.brandRow}>
-            <View style={styles.brandDot} />
-            <Text style={styles.brandKicker}>FIRST IN, FIRST OUT</Text>
+        <View style={styles.headerLeftGroup}>
+          <Pressable
+            onPress={() => router.push('/settings')}
+            style={({ pressed }) => [
+              styles.accountAvatarBtn,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+              pressed && { opacity: 0.75 },
+            ]}
+            accessibilityLabel="Account and Settings"
+          >
+            <FifoIcon name="user" size={19} color={colors.accent} />
+          </Pressable>
+          <View>
+            <View style={styles.brandRow}>
+              <View style={styles.brandDot} />
+              <Text style={[styles.brandKicker, { color: colors.accent }]}>
+                FIRST IN, FIRST OUT
+              </Text>
+            </View>
+            <Text style={[styles.screenTitle, { color: colors.text }]}>
+              My Kitchen
+            </Text>
           </View>
-          <Text style={styles.screenTitle}>My Kitchen</Text>
         </View>
 
         <View style={styles.headerRight}>
@@ -134,33 +322,38 @@ export default function KitchenInventoryScreen() {
           </View>
 
           {/* 1-Tap View Switcher (Tiles vs List) */}
-          <View style={styles.viewToggleSegment}>
+          <View
+            style={[
+              styles.viewToggleSegment,
+              { backgroundColor: colors.cardAlt },
+            ]}
+          >
             <Pressable
               onPress={() => setViewMode('tiles')}
               style={[
                 styles.viewToggleBtn,
-                viewMode === 'tiles' && styles.viewToggleBtnActive,
+                viewMode === 'tiles' && { backgroundColor: colors.card },
               ]}
               accessibilityLabel="Switch to Tile view"
             >
               <FifoIcon
                 name="grid"
                 size={15}
-                color={viewMode === 'tiles' ? '#0F172A' : '#94A3B8'}
+                color={viewMode === 'tiles' ? colors.text : colors.textMuted}
               />
             </Pressable>
             <Pressable
               onPress={() => setViewMode('list')}
               style={[
                 styles.viewToggleBtn,
-                viewMode === 'list' && styles.viewToggleBtnActive,
+                viewMode === 'list' && { backgroundColor: colors.card },
               ]}
               accessibilityLabel="Switch to List view"
             >
               <FifoIcon
                 name="list"
                 size={15}
-                color={viewMode === 'list' ? '#0F172A' : '#94A3B8'}
+                color={viewMode === 'list' ? colors.text : colors.textMuted}
               />
             </Pressable>
           </View>
@@ -169,36 +362,39 @@ export default function KitchenInventoryScreen() {
 
       {/* Search Bar & Sort Button */}
       <View style={styles.searchSortRow}>
-        <View style={styles.searchBox}>
-          <FifoIcon name="search" size={16} color="#94A3B8" />
+        <View
+          style={[
+            styles.searchBox,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <FifoIcon name="search" size={16} color={colors.textMuted} />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder="Search milk, chicken, spinach..."
-            placeholderTextColor="#94A3B8"
-            style={styles.searchInput}
+            placeholderTextColor={colors.textMuted}
+            style={[styles.searchInput, { color: colors.text }]}
           />
           {searchQuery.length > 0 && (
             <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-              <FifoIcon name="x-circle" size={15} color="#94A3B8" />
+              <FifoIcon name="x-circle" size={15} color={colors.textMuted} />
             </Pressable>
           )}
         </View>
 
         <Pressable
-          onPress={cycleSortOption}
+          onPress={openFilterSheet}
           style={({ pressed }) => [
             styles.sortPill,
+            { backgroundColor: colors.card, borderColor: colors.border },
             pressed && { opacity: 0.75 },
           ]}
+          accessibilityLabel="Open sort and filter options"
         >
-          <FifoIcon name="sliders" size={13} color="#334155" />
-          <Text style={styles.sortPillText}>
-            {sortBy === 'expiry'
-              ? 'Expiry'
-              : sortBy === 'name'
-              ? 'Name'
-              : 'Category'}
+          <FifoIcon name="sliders" size={14} color={colors.textSecondary} />
+          <Text style={[styles.sortPillText, { color: colors.textSecondary }]}>
+            Filter {sortOrder === 'asc' ? '↑' : '↓'}
           </Text>
         </Pressable>
       </View>
@@ -218,13 +414,20 @@ export default function KitchenInventoryScreen() {
                 onPress={() => setSelectedCategory(cat)}
                 style={[
                   styles.categoryFilterChip,
-                  active && styles.categoryFilterChipActive,
+                  {
+                    backgroundColor: active ? colors.activePillBg : colors.card,
+                    borderColor: active ? colors.activePillBg : colors.border,
+                  },
                 ]}
               >
                 <Text
                   style={[
                     styles.categoryFilterText,
-                    active && styles.categoryFilterTextActive,
+                    {
+                      color: active
+                        ? colors.activePillText
+                        : colors.textSecondary,
+                    },
                   ]}
                 >
                   {cat}
@@ -241,12 +444,24 @@ export default function KitchenInventoryScreen() {
         contentContainerStyle={styles.feedScrollContent}
       >
         {filteredItems.length === 0 ? (
-          <View style={styles.emptyStateBox}>
-            <View style={styles.emptyIconCircle}>
-              <FifoIcon name="camera" size={26} color="#059669" />
+          <View
+            style={[
+              styles.emptyStateBox,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View
+              style={[
+                styles.emptyIconCircle,
+                { backgroundColor: colors.accentSoft },
+              ]}
+            >
+              <FifoIcon name="camera" size={26} color={colors.accent} />
             </View>
-            <Text style={styles.emptyTitle}>No items found</Text>
-            <Text style={styles.emptySubtitle}>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              No items found
+            </Text>
+            <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
               Scan an expiry date or barcode to add groceries in seconds.
             </Text>
             <Pressable
@@ -264,15 +479,15 @@ export default function KitchenInventoryScreen() {
                 <FoodItemCard
                   item={row[0]}
                   mode="tiles"
-                  onPress={(it) => setActiveItemId(it.id)}
-                  onQuickConsume={(it) => consumeItem(it.id)}
+                  onPress={(it) => router.push(`/item/${it.id}`)}
+                  onQuickConsume={(it) => consumeItem(it.id, 1)}
                 />
                 {row[1] ? (
                   <FoodItemCard
                     item={row[1]}
                     mode="tiles"
-                    onPress={(it) => setActiveItemId(it.id)}
-                    onQuickConsume={(it) => consumeItem(it.id)}
+                    onPress={(it) => router.push(`/item/${it.id}`)}
+                    onQuickConsume={(it) => consumeItem(it.id, 1)}
                   />
                 ) : (
                   <View style={styles.tilePlaceholderSpacer} />
@@ -287,25 +502,228 @@ export default function KitchenInventoryScreen() {
                 key={item.id}
                 item={item}
                 mode="list"
-                onPress={(it) => setActiveItemId(it.id)}
-                onQuickConsume={(it) => consumeItem(it.id)}
+                onPress={(it) => router.push(`/item/${it.id}`)}
+                onQuickConsume={(it) => consumeItem(it.id, 1)}
               />
             ))}
           </View>
         )}
       </ScrollView>
 
-      {/* Bottom Sheet Modal for Item Actions & Edits */}
-      <ItemActionSheet
-        item={activeItem}
-        openedCapDays={settings.openedCapDays}
-        onClose={() => setActiveItemId(null)}
-        onConsume={consumeItem}
-        onMarkOpened={markItemOpened}
-        onMoveToFreezer={moveItemToFreezer}
-        onTossExpired={tossExpiredItem}
-        onUpdateItem={updateItem}
-      />
+      {/* Bottom Swipe-to-Dismiss Added Confirmation Banner */}
+      {addedToast && (
+        <Animated.View
+          {...toastPanResponder.panHandlers}
+          style={[
+            styles.addedToast,
+            {
+              bottom: Math.max(insets.bottom, 10) + 76,
+              transform: [
+                { translateX: toastPan.x },
+                { translateY: toastPan.y },
+              ],
+            },
+          ]}
+        >
+          <View style={styles.addedToastIcon}>
+            <FifoIcon name="check" size={16} color="#FFFFFF" strokeWidth={3} />
+          </View>
+          <View style={styles.addedToastBody}>
+            <Text style={styles.addedToastTitle} numberOfLines={1}>
+              {addedToast.title}
+            </Text>
+            <Text style={styles.addedToastSub}>
+              {addedToast.subtitle} • Swipe to dismiss
+            </Text>
+          </View>
+          <Pressable
+            onPress={dismissToast}
+            style={styles.addedToastClose}
+            accessibilityLabel="Dismiss notification"
+          >
+            <FifoIcon name="x" size={16} color="#A7F3D0" />
+          </Pressable>
+        </Animated.View>
+      )}
+
+      {/* Bottom Filter & Sort Sheet (Fast Slide-Up + Swipe-Down to Dismiss) */}
+      <Modal
+        visible={showFilterSheet}
+        animationType="none"
+        transparent
+        onRequestClose={closeFilterSheetAnimated}
+      >
+        <View style={styles.filterModalOverlay}>
+          <Animated.View
+            style={[
+              styles.filterBackdrop,
+              { opacity: filterBackdropOpacity },
+            ]}
+          >
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={closeFilterSheetAnimated}
+            />
+          </Animated.View>
+          <Animated.View
+            style={[
+              styles.filterSheet,
+              {
+                backgroundColor: colors.card,
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
+                transform: [{ translateY: filterSheetY }],
+              },
+            ]}
+          >
+            <View
+              {...filterHandlePanResponder.panHandlers}
+              style={styles.filterDragZone}
+            >
+              <View style={styles.filterHandle} />
+              <View style={styles.filterHeaderRow}>
+                <Text style={[styles.filterSheetTitle, { color: colors.text }]}>
+                  Sort & Filter
+                </Text>
+                <Pressable
+                  onPress={closeFilterSheetAnimated}
+                  style={[
+                    styles.filterCloseBtn,
+                    { backgroundColor: colors.cardAlt },
+                  ]}
+                  accessibilityLabel="Close filter options"
+                >
+                  <FifoIcon name="x" size={18} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+            </View>
+
+            <Text
+              style={[styles.filterSectionLabel, { color: colors.textMuted }]}
+            >
+              SORT BY
+            </Text>
+            <View style={styles.filterOptionsRow}>
+              {(
+                [
+                  { id: 'expiry', label: 'Expiry Date' },
+                  { id: 'name', label: 'Name' },
+                  { id: 'category', label: 'Category' },
+                ] as { id: SortOption; label: string }[]
+              ).map((opt) => {
+                const active = sortBy === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => setSortBy(opt.id)}
+                    style={[
+                      styles.filterOptionBtn,
+                      {
+                        backgroundColor: active
+                          ? colors.activePillBg
+                          : colors.inputBg,
+                        borderColor: active
+                          ? colors.activePillBg
+                          : colors.borderStrong,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterOptionText,
+                        {
+                          color: active
+                            ? colors.activePillText
+                            : colors.textSecondary,
+                        },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text
+              style={[styles.filterSectionLabel, { color: colors.textMuted }]}
+            >
+              ORDER
+            </Text>
+            <View style={styles.filterOptionsRow}>
+              <Pressable
+                onPress={() => setSortOrder('asc')}
+                style={[
+                  styles.filterOptionBtn,
+                  {
+                    backgroundColor:
+                      sortOrder === 'asc'
+                        ? colors.activePillBg
+                        : colors.inputBg,
+                    borderColor:
+                      sortOrder === 'asc'
+                        ? colors.activePillBg
+                        : colors.borderStrong,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterOptionText,
+                    {
+                      color:
+                        sortOrder === 'asc'
+                          ? colors.activePillText
+                          : colors.textSecondary,
+                    },
+                  ]}
+                >
+                  ↑ Ascending
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setSortOrder('desc')}
+                style={[
+                  styles.filterOptionBtn,
+                  {
+                    backgroundColor:
+                      sortOrder === 'desc'
+                        ? colors.activePillBg
+                        : colors.inputBg,
+                    borderColor:
+                      sortOrder === 'desc'
+                        ? colors.activePillBg
+                        : colors.borderStrong,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterOptionText,
+                    {
+                      color:
+                        sortOrder === 'desc'
+                          ? colors.activePillText
+                          : colors.textSecondary,
+                    },
+                  ]}
+                >
+                  ↓ Descending
+                </Text>
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={closeFilterSheetAnimated}
+              style={({ pressed }) => [
+                styles.filterDoneBtn,
+                pressed && { opacity: 0.9 },
+              ]}
+            >
+              <Text style={styles.filterDoneBtnText}>Apply</Text>
+            </Pressable>
+          </Animated.View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -322,6 +740,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 6,
     paddingBottom: 12,
+  },
+  headerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  accountAvatarBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
   },
   brandRow: {
     flexDirection: 'row',
@@ -425,9 +861,10 @@ const styles = StyleSheet.create({
   sortPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
+    width: 96,
     height: 44,
-    paddingHorizontal: 13,
     backgroundColor: '#FFFFFF',
     borderRadius: 15,
     borderWidth: 1,
@@ -527,5 +964,143 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  addedToast: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#065F46',
+    borderWidth: 1.5,
+    borderColor: '#10B981',
+    borderRadius: 18,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
+    elevation: 10,
+    zIndex: 40,
+  },
+  addedToastIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#10B981',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addedToastBody: {
+    flex: 1,
+  },
+  addedToastTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  addedToastSub: {
+    color: '#A7F3D0',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  addedToastClose: {
+    padding: 4,
+  },
+  filterModalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  filterBackdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+  },
+  filterSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingHorizontal: 18,
+    paddingTop: 4,
+  },
+  filterDragZone: {
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  filterHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    marginBottom: 12,
+  },
+  filterHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  filterSheetTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  filterCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterSectionLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.6,
+    marginBottom: 8,
+  },
+  filterOptionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  filterOptionBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterOptionBtnActive: {
+    backgroundColor: '#0F172A',
+    borderColor: '#0F172A',
+  },
+  filterOptionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  filterOptionTextActive: {
+    color: '#FFFFFF',
+  },
+  filterDoneBtn: {
+    height: 50,
+    borderRadius: 16,
+    backgroundColor: '#059669',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  filterDoneBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
   },
 });

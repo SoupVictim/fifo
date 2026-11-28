@@ -4,9 +4,11 @@ import { UCircle as Circle, USvg as Svg } from '../components/UniversalSvg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFifo } from '../store/FifoContext';
 import { CATEGORIES } from '../utils/categories';
+import { useFifoTheme } from '../utils/theme';
 
 export default function StatsScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useFifoTheme();
   const { items, stats } = useFifo();
 
   const totalHandled = stats.consumedCount + stats.expiredTossedCount;
@@ -30,25 +32,39 @@ export default function StatsScreen() {
   }, [items]);
 
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, 14) }]}>
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: colors.bg, paddingTop: Math.max(insets.top, 14) },
+      ]}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.header}>
-          <Text style={styles.kicker}>FOOD WASTE & CONSUMPTION</Text>
-          <Text style={styles.title}>Freshness Tracker</Text>
+          <Text style={[styles.kicker, { color: colors.accent }]}>
+            FOOD WASTE & CONSUMPTION
+          </Text>
+          <Text style={[styles.title, { color: colors.text }]}>
+            Freshness Tracker
+          </Text>
         </View>
 
         {/* Hero Circular Score Ring Card */}
-        <View style={styles.scoreCard}>
+        <View
+          style={[
+            styles.scoreCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
           <View style={styles.ringWrapper}>
             <Svg width={size} height={size}>
               <Circle
                 cx={size / 2}
                 cy={size / 2}
                 r={radius}
-                stroke="#D1FAE5"
+                stroke={colors.ringTrack}
                 strokeWidth={strokeWidth}
                 fill="none"
               />
@@ -67,15 +83,19 @@ export default function StatsScreen() {
               />
             </Svg>
             <View style={styles.ringCenterText}>
-              <Text style={styles.scorePct}>{freshnessScore}%</Text>
-              <Text style={styles.scoreLabel}>USED FRESH</Text>
+              <Text style={[styles.scorePct, { color: colors.text }]}>
+                {freshnessScore}%
+              </Text>
+              <Text style={[styles.scoreLabel, { color: colors.accent }]}>
+                USED FRESH
+              </Text>
             </View>
           </View>
 
-          <Text style={styles.heroHeadline}>
+          <Text style={[styles.heroHeadline, { color: colors.text }]}>
             Great kitchen efficiency!
           </Text>
-          <Text style={styles.heroSubtitle}>
+          <Text style={[styles.heroSubtitle, { color: colors.textMuted }]}>
             You have used {stats.consumedCount} items before their expiry date
             and rescued {stats.frozenRescuedCount} items by moving them to the
             freezer.
@@ -84,31 +104,57 @@ export default function StatsScreen() {
 
         {/* 3 Metric Tiles */}
         <View style={styles.metricsRow}>
-          <View style={styles.metricTile}>
-            <Text style={[styles.metricValue, { color: '#059669' }]}>
+          <View
+            style={[
+              styles.metricTile,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.metricValue, { color: colors.accent }]}>
               {stats.consumedCount}
             </Text>
-            <Text style={styles.metricCaption}>Used in Time</Text>
+            <Text style={[styles.metricCaption, { color: colors.textMuted }]}>
+              Used in Time
+            </Text>
           </View>
 
-          <View style={styles.metricTile}>
-            <Text style={[styles.metricValue, { color: '#0284C7' }]}>
+          <View
+            style={[
+              styles.metricTile,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.metricValue, { color: '#38BDF8' }]}>
               {stats.frozenRescuedCount}
             </Text>
-            <Text style={styles.metricCaption}>Frozen Saved</Text>
+            <Text style={[styles.metricCaption, { color: colors.textMuted }]}>
+              Frozen Saved
+            </Text>
           </View>
 
-          <View style={styles.metricTile}>
-            <Text style={[styles.metricValue, { color: '#E11D48' }]}>
+          <View
+            style={[
+              styles.metricTile,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.metricValue, { color: '#FB7185' }]}>
               {stats.expiredTossedCount}
             </Text>
-            <Text style={styles.metricCaption}>Expired</Text>
+            <Text style={[styles.metricCaption, { color: colors.textMuted }]}>
+              Expired
+            </Text>
           </View>
         </View>
 
         {/* Active Kitchen Breakdown by Category */}
-        <View style={styles.breakdownCard}>
-          <Text style={styles.sectionTitle}>
+        <View
+          style={[
+            styles.breakdownCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
             Active Kitchen Breakdown ({items.length} items)
           </Text>
           <View style={styles.categoryRows}>
@@ -121,13 +167,22 @@ export default function StatsScreen() {
                   <View style={styles.catRowHeader}>
                     <View style={styles.catNameGroup}>
                       <Text style={styles.catEmoji}>{cat.emoji}</Text>
-                      <Text style={styles.catName}>{cat.label}</Text>
+                      <Text style={[styles.catName, { color: colors.text }]}>
+                        {cat.label}
+                      </Text>
                     </View>
-                    <Text style={styles.catCountText}>
+                    <Text
+                      style={[styles.catCountText, { color: colors.textMuted }]}
+                    >
                       {count} {count === 1 ? 'item' : 'items'}
                     </Text>
                   </View>
-                  <View style={styles.progressBarTrack}>
+                  <View
+                    style={[
+                      styles.progressBarTrack,
+                      { backgroundColor: colors.cardAlt },
+                    ]}
+                  >
                     <View
                       style={[
                         styles.progressBarFill,

@@ -1,20 +1,48 @@
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Slot } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { FifoProvider } from '../store/FifoContext';
 import { FloatingTabBar } from '../components/FloatingTabBar';
+import { useFifoTheme } from '../utils/theme';
+
+function RootShell() {
+  const { isDark, colors } = useFifoTheme();
+
+  useEffect(() => {
+    if (
+      Platform.OS !== 'android' ||
+      Constants.executionEnvironment === ExecutionEnvironment.StoreClient
+    ) {
+      return;
+    }
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const NavigationBar = require('expo-navigation-bar');
+      if (NavigationBar?.setStyle) {
+        NavigationBar.setStyle(isDark ? 'light' : 'dark');
+      }
+    } catch {
+      // Ignore if native module isn't linked in older dev-client APK
+    }
+  }, [isDark]);
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Slot />
+      <FloatingTabBar />
+    </View>
+  );
+}
 
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <FifoProvider>
-        <View style={styles.root}>
-          <StatusBar style="dark" />
-          <Slot />
-          <FloatingTabBar />
-        </View>
+        <RootShell />
       </FifoProvider>
     </SafeAreaProvider>
   );

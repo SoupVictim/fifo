@@ -16,6 +16,8 @@ export interface OcrScanResponse {
 export async function recognizeExpiryFromImage(options: {
   uri?: string;
   base64?: string;
+  width?: number;
+  height?: number;
 }): Promise<OcrScanResponse> {
   // 1. Try On-Device Google ML Kit first (when running outside Expo Go storeClient)
   if (
@@ -30,7 +32,36 @@ export async function recognizeExpiryFromImage(options: {
       const TextRecognition = require(mlkitName)?.default;
       if (TextRecognition && typeof TextRecognition.recognize === 'function') {
         const result = await TextRecognition.recognize(options.uri);
-        const text: string = result?.text || '';
+        let text: string = result?.text || '';
+
+        // Restrict OCR text to blocks whose center falls inside the center focus reticle
+        if (
+          Array.isArray(result?.blocks) &&
+          result.blocks.length > 0 &&
+          options.width &&
+          options.height
+        ) {
+          const minX = options.width * 0.06;
+          const maxX = options.width * 0.94;
+          const minY = options.height * 0.30;
+          const maxY = options.height * 0.70;
+
+          const focusedBlocks = result.blocks.filter((block: any) => {
+            const f = block?.frame;
+            if (!f) return false;
+            const cx = f.left + f.width / 2;
+            const cy = f.top + f.height / 2;
+            return cx >= minX && cx <= maxX && cy >= minY && cy <= maxY;
+          });
+
+          if (focusedBlocks.length > 0) {
+            text = focusedBlocks.map((b: any) => b?.text || '').join('\n');
+          } else {
+            // Nothing inside the green focus box — avoid reading unrelated label text
+            text = '';
+          }
+        }
+
         const parsed = parseExpiryDateFromText(text);
         return {
           rawText: text,

@@ -28,7 +28,9 @@ export type FifoIconName =
   | 'file-text'
   | 'bell'
   | 'refresh-cw'
-  | 'barcode';
+  | 'barcode'
+  | 'chevron-left'
+  | 'user';
 
 interface FifoIconProps {
   name: FifoIconName;
@@ -253,6 +255,21 @@ export function FifoIcon({
             d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
             {...common}
           />
+        </Svg>
+      );
+
+    case 'chevron-left':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Polyline points="15 18 9 12 15 6" {...common} />
+        </Svg>
+      );
+
+    case 'user':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" {...common} />
+          <Circle cx="12" cy="7" r="4" {...common} />
         </Svg>
       );
 

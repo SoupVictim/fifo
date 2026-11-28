@@ -6,6 +6,7 @@ import { getCategoryMeta } from '../utils/categories';
 import { formatShortDate, getDaysRemaining } from '../utils/dateParser';
 import { DayExpiryCircle } from './DayExpiryCircle';
 import { FoodThumbnail } from './FoodThumbnail';
+import { useFifoTheme } from '../utils/theme';
 
 interface FoodItemCardProps {
   item: FoodItem;
@@ -20,9 +21,11 @@ export function FoodItemCard({
   onPress,
   onQuickConsume,
 }: FoodItemCardProps) {
+  const { colors } = useFifoTheme();
   const daysRemaining = getDaysRemaining(item.expiryDate);
   const categoryMeta = getCategoryMeta(item.category);
   const isFrozen = item.category === 'Frozen';
+  const qty = item.quantity ?? 1;
 
   if (mode === 'tiles') {
     return (
@@ -30,6 +33,7 @@ export function FoodItemCard({
         onPress={() => onPress(item)}
         style={({ pressed }) => [
           styles.tileCard,
+          { backgroundColor: colors.card, borderColor: colors.border },
           pressed && styles.cardPressed,
         ]}
       >
@@ -51,13 +55,23 @@ export function FoodItemCard({
         </View>
 
         <View style={styles.tileBody}>
-          <Text style={styles.tileTitle} numberOfLines={1}>
+          <Text style={[styles.tileTitle, { color: colors.text }]} numberOfLines={1}>
             {item.name}
           </Text>
           <View style={styles.tileMetaRow}>
-            <Text style={styles.metaDateText}>
+            <Text style={[styles.metaDateText, { color: colors.textMuted }]}>
               Exp {formatShortDate(item.expiryDate)}
             </Text>
+            {qty > 1 && (
+              <View
+                style={[
+                  styles.qtyMiniPill,
+                  { backgroundColor: colors.cardAlt, borderColor: colors.borderStrong },
+                ]}
+              >
+                <Text style={[styles.qtyMiniText, { color: colors.text }]}>×{qty}</Text>
+              </View>
+            )}
             {item.isOpened && (
               <View style={styles.openedMiniPill}>
                 <Text style={styles.openedMiniText}>Opened</Text>
@@ -74,6 +88,7 @@ export function FoodItemCard({
       onPress={() => onPress(item)}
       style={({ pressed }) => [
         styles.listCard,
+        { backgroundColor: colors.card, borderColor: colors.border },
         pressed && styles.cardPressed,
       ]}
     >
@@ -84,7 +99,7 @@ export function FoodItemCard({
       />
 
       <View style={styles.listContent}>
-        <Text style={styles.listTitle} numberOfLines={1}>
+        <Text style={[styles.listTitle, { color: colors.text }]} numberOfLines={1}>
           {item.name}
         </Text>
         <View style={styles.listSubtitleRow}>
@@ -103,13 +118,30 @@ export function FoodItemCard({
               {categoryMeta.label}
             </Text>
           </View>
-          <Text style={styles.dotSeparator}>•</Text>
-          <Text style={styles.metaDateText}>
+          <Text style={[styles.dotSeparator, { color: colors.textMuted }]}>•</Text>
+          <Text style={[styles.metaDateText, { color: colors.textMuted }]}>
             Exp {formatShortDate(item.expiryDate)}
           </Text>
+          {qty > 1 && (
+            <View
+              style={[
+                styles.qtyMiniPill,
+                { backgroundColor: colors.cardAlt, borderColor: colors.borderStrong },
+              ]}
+            >
+              <Text style={[styles.qtyMiniText, { color: colors.text }]}>×{qty}</Text>
+            </View>
+          )}
           {item.isOpened && (
-            <View style={styles.openedMiniPill}>
-              <Text style={styles.openedMiniText}>Opened</Text>
+            <View
+              style={[
+                styles.openedMiniPill,
+                { backgroundColor: colors.warningSoft },
+              ]}
+            >
+              <Text style={[styles.openedMiniText, { color: colors.warningText }]}>
+                Opened
+              </Text>
             </View>
           )}
         </View>
@@ -130,11 +162,12 @@ export function FoodItemCard({
           hitSlop={8}
           style={({ pressed }) => [
             styles.quickCheckBtn,
+            { backgroundColor: colors.accentSoft, borderColor: colors.accent },
             pressed && { opacity: 0.7 },
           ]}
           accessibilityLabel={`Mark ${item.name} as used`}
         >
-          <FifoIcon name="check" size={16} color="#059669" />
+          <FifoIcon name="check" size={16} color={colors.accent} />
         </Pressable>
       </View>
     </Pressable>
@@ -163,6 +196,19 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 8,
     bottom: -14,
+  },
+  qtyMiniPill: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+  },
+  qtyMiniText: {
+    color: '#0F172A',
+    fontSize: 11,
+    fontWeight: '800',
   },
   tileBody: {
     paddingHorizontal: 2,

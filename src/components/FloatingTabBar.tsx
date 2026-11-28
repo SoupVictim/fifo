@@ -4,12 +4,18 @@ import { FifoIcon } from './FifoIcon';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { useFifoTheme } from '../utils/theme';
 
 export function FloatingTabBar() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const { colors } = useFifoTheme();
 
-  const navigate = (route: '/' | '/scan' | '/stats' | '/settings') => {
+  if (pathname.startsWith('/item/') || pathname === '/settings') {
+    return null;
+  }
+
+  const navigate = (route: '/' | '/scan' | '/stats') => {
     if (Platform.OS !== 'web') {
       Haptics.selectionAsync().catch(() => {});
     }
@@ -19,32 +25,40 @@ export function FloatingTabBar() {
   const isHome = pathname === '/' || pathname === '/index';
   const isScan = pathname === '/scan';
   const isStats = pathname === '/stats';
-  const isSettings = pathname === '/settings';
 
   return (
     <View
-      pointerEvents="box-none"
       style={[
-        styles.outerWrapper,
-        { paddingBottom: Math.max(insets.bottom, 14) },
+        styles.dockedBar,
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.border,
+          paddingBottom: Math.max(insets.bottom, 10),
+        },
       ]}
     >
-      <View style={styles.pillCapsule}>
+      <View style={styles.tabRow}>
         {/* Kitchen / Items Tab */}
         <Pressable
           onPress={() => navigate('/')}
           style={({ pressed }) => [
             styles.navItem,
-            isHome && styles.navItemActive,
+            isHome && { backgroundColor: colors.accentSoft },
             pressed && styles.pressed,
           ]}
         >
           <FifoIcon
             name="grid"
-            size={18}
-            color={isHome ? '#059669' : '#64748B'}
+            size={19}
+            color={isHome ? colors.accent : colors.textMuted}
           />
-          <Text style={[styles.navLabel, isHome && styles.navLabelActive]}>
+          <Text
+            style={[
+              styles.navLabel,
+              { color: colors.textMuted },
+              isHome && { color: colors.accentText, fontWeight: '700' },
+            ]}
+          >
             Kitchen
           </Text>
         </Pressable>
@@ -67,36 +81,23 @@ export function FloatingTabBar() {
           onPress={() => navigate('/stats')}
           style={({ pressed }) => [
             styles.navItem,
-            isStats && styles.navItemActive,
+            isStats && { backgroundColor: colors.accentSoft },
             pressed && styles.pressed,
           ]}
         >
           <FifoIcon
             name="pie-chart"
-            size={18}
-            color={isStats ? '#059669' : '#64748B'}
+            size={19}
+            color={isStats ? colors.accent : colors.textMuted}
           />
-          <Text style={[styles.navLabel, isStats && styles.navLabelActive]}>
+          <Text
+            style={[
+              styles.navLabel,
+              { color: colors.textMuted },
+              isStats && { color: colors.accentText, fontWeight: '700' },
+            ]}
+          >
             Freshness
-          </Text>
-        </Pressable>
-
-        {/* Settings / Reminders Tab */}
-        <Pressable
-          onPress={() => navigate('/settings')}
-          style={({ pressed }) => [
-            styles.navItem,
-            isSettings && styles.navItemActive,
-            pressed && styles.pressed,
-          ]}
-        >
-          <FifoIcon
-            name="sliders"
-            size={18}
-            color={isSettings ? '#059669' : '#64748B'}
-          />
-          <Text style={[styles.navLabel, isSettings && styles.navLabelActive]}>
-            Alerts
           </Text>
         </Pressable>
       </View>
@@ -105,43 +106,44 @@ export function FloatingTabBar() {
 }
 
 const styles = StyleSheet.create({
-  outerWrapper: {
+  dockedBar: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingTop: 8,
+    paddingHorizontal: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    elevation: 12,
     zIndex: 50,
   },
-  pillCapsule: {
+  tabRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 7,
+    justifyContent: 'space-around',
     gap: 4,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.1,
-    shadowRadius: 24,
-    elevation: 10,
   },
   navItem: {
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 999,
+    justifyContent: 'center',
+    gap: 3,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+    minWidth: 68,
   },
   navItemActive: {
     backgroundColor: '#ECFDF5',
   },
   navLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     color: '#64748B',
     letterSpacing: -0.1,
@@ -155,14 +157,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     backgroundColor: '#059669',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
     borderRadius: 999,
     marginHorizontal: 2,
     shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
     elevation: 4,
   },
   scanCapsuleActive: {

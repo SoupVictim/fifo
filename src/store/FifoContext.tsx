@@ -3,12 +3,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   FifoSettings,
   FoodCategory,
+  FoodHistoryEntry,
   FoodItem,
   ReminderLeadDays,
   ViewMode,
   WasteStats,
 } from '../types/fifo';
-import { addDaysToIso, getDaysRemaining, getTodayIso } from '../utils/dateParser';
+import { addDaysToIso, formatReadableDate, getDaysRemaining, getTodayIso } from '../utils/dateParser';
 import {
   cancelItemNotification,
   configureNotificationsHandler,
@@ -28,6 +29,8 @@ const DEFAULT_SETTINGS: FifoSettings = {
   openedCapDays: 3,
   autoBarcodeLookup: true,
   defaultViewMode: 'tiles',
+  themeMode: 'light',
+  accountName: 'My Household',
 };
 
 const DEFAULT_STATS: WasteStats = {
@@ -82,9 +85,10 @@ function createStarterItems(): FoodItem[] {
     },
     {
       id: 'seed-5',
-      name: 'Free Range Large Eggs (6)',
+      name: 'Free Range Large Eggs',
       brand: 'Clarence Court',
       category: 'Fridge',
+      quantity: 6,
       expiryDate: addDaysToIso(today, 8),
       createdAt: today,
       reminderDaysBefore: 3,
@@ -108,6 +112,7 @@ interface AddFoodItemInput {
   brand?: string;
   barcode?: string;
   category: FoodCategory;
+  quantity?: number;
   expiryDate: string;
   reminderDaysBefore: ReminderLeadDays;
   photoUri?: string;
@@ -124,8 +129,9 @@ interface FifoContextValue {
   updateItem: (id: string, patch: Partial<FoodItem>) => Promise<void>;
   markItemOpened: (id: string) => Promise<void>;
   moveItemToFreezer: (id: string) => Promise<void>;
-  consumeItem: (id: string) => Promise<void>;
+  consumeItem: (id: string, count?: number) => Promise<void>;
   tossExpiredItem: (id: string) => Promise<void>;
+  resolveMultiItem: (id: string, usedCount: number, tossedCount: number) => Promise<void>;
   updateSettings: (patch: Partial<FifoSettings>) => Promise<void>;
   resetDemoData: () => Promise<void>;
 }
@@ -225,18 +231,27 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         settings.dailyDigestHour
       );
 
+      const qty = Math.max(1, Math.round(input.quantity ?? 1));
+      const initialEntry: FoodHistoryEntry = {
+        id: `hist-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        action: 'Added to Kitchen',
+        details: `${qty > 1 ? `Qty ${qty} • ` : ''}${input.category} • Exp ${formatReadableDate(input.expiryDate)}`,
+      };
       const newItem: FoodItem = {
         id: `fifo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: input.name.trim() || 'Food Item',
         brand: input.brand?.trim() || undefined,
         barcode: input.barcode,
         category: input.category,
+        quantity: qty,
         expiryDate: input.expiryDate,
         createdAt: getTodayIso(),
         reminderDaysBefore: input.reminderDaysBefore,
         notificationId: notifId,
         isOpened: false,
         photoUri: input.photoUri,
+        history: [initialEntry],
       };
 
       const next = [newItem, ...items];
@@ -262,6 +277,63 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
           merged,
           settings.dailyDigestHour
         );
+      }
+
+      if (!patch.history) {
+        const changes: string[] = [];
+        if (patch.name !== undefined && patch.name !== existing.name) {
+          changes.push(`Name → ${patch.name}`);
+        }
+        if (
+          patch.quantity !== undefined &&
+          patch.quantity !== (existing.quantity ?? 1)
+        ) {
+          changes.push(`Qty ${existing.quantity ?? 1} → ${patch.quantity}`);
+        }
+        if (
+          patch.expiryDate !== undefined &&
+          patch.expiryDate !== existing.expiryDate
+        ) {
+          changes.push(`Expiry → ${formatReadableDate(patch.expiryDate)}`);
+        }
+        if (
+          patch.category !== undefined &&
+          patch.category !== existing.category
+        ) {
+          changes.push(`Category → ${patch.category}`);
+        }
+        if (
+          patch.reminderDaysBefore !== undefined &&
+          patch.reminderDaysBefore !== existing.reminderDaysBefore
+        ) {
+          changes.push(`Alert → ${patch.reminderDaysBefore}d before`);
+        }
+        if (
+          patch.photoUri !== undefined &&
+          patch.photoUri !== existing.photoUri
+        ) {
+          changes.push(patch.photoUri ? 'Photo updated' : 'Photo removed');
+        }
+        if (
+          patch.barcode !== undefined &&
+          patch.barcode !== existing.barcode
+        ) {
+          changes.push('Barcode updated');
+        }
+
+        if (changes.length > 0) {
+          const entry: FoodHistoryEntry = {
+            id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            timestamp: new Date().toISOString(),
+            action: patch.isOpened && !existing.isOpened
+              ? 'Marked Opened'
+              : patch.category === 'Frozen' && existing.category !== 'Frozen'
+              ? 'Moved to Freezer'
+              : 'Updated Details',
+            details: changes.join(' • '),
+          };
+          merged.history = [entry, ...(existing.history ?? [])];
+        }
       }
 
       const next = items.map((i) => (i.id === id ? merged : i));
@@ -315,16 +387,41 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
   );
 
   const consumeItem = useCallback(
-    async (id: string) => {
+    async (id: string, count?: number) => {
       const existing = items.find((i) => i.id === id);
-      if (existing?.notificationId) {
-        await cancelItemNotification(existing.notificationId);
+      if (!existing) return;
+      const currentQty = existing.quantity ?? 1;
+      const used = count !== undefined ? Math.min(currentQty, Math.max(1, count)) : currentQty;
+      const remaining = currentQty - used;
+
+      if (remaining <= 0) {
+        if (existing.notificationId) {
+          await cancelItemNotification(existing.notificationId);
+        }
+        const next = items.filter((i) => i.id !== id);
+        await persistItems(next);
+      } else {
+        const entry: FoodHistoryEntry = {
+          id: `hist-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          action: `Used ${used}`,
+          details: `${remaining} remaining`,
+        };
+        const next = items.map((i) =>
+          i.id === id
+            ? {
+                ...i,
+                quantity: remaining,
+                history: [entry, ...(i.history ?? [])],
+              }
+            : i
+        );
+        await persistItems(next);
       }
-      const next = items.filter((i) => i.id !== id);
-      await persistItems(next);
+
       await persistStats({
         ...stats,
-        consumedCount: stats.consumedCount + 1,
+        consumedCount: stats.consumedCount + used,
       });
     },
     [items, persistItems, stats, persistStats]
@@ -333,14 +430,47 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
   const tossExpiredItem = useCallback(
     async (id: string) => {
       const existing = items.find((i) => i.id === id);
-      if (existing?.notificationId) {
+      if (!existing) return;
+      const currentQty = existing.quantity ?? 1;
+      if (existing.notificationId) {
         await cancelItemNotification(existing.notificationId);
       }
       const next = items.filter((i) => i.id !== id);
       await persistItems(next);
       await persistStats({
         ...stats,
-        expiredTossedCount: stats.expiredTossedCount + 1,
+        expiredTossedCount: stats.expiredTossedCount + currentQty,
+      });
+    },
+    [items, persistItems, stats, persistStats]
+  );
+
+  const resolveMultiItem = useCallback(
+    async (id: string, usedCount: number, tossedCount: number) => {
+      const existing = items.find((i) => i.id === id);
+      if (!existing) return;
+      const currentQty = existing.quantity ?? 1;
+      const safeUsed = Math.max(0, Math.min(currentQty, usedCount));
+      const safeTossed = Math.max(0, Math.min(currentQty - safeUsed, tossedCount));
+      const remaining = currentQty - safeUsed - safeTossed;
+
+      if (remaining <= 0) {
+        if (existing.notificationId) {
+          await cancelItemNotification(existing.notificationId);
+        }
+        await persistItems(items.filter((i) => i.id !== id));
+      } else {
+        await persistItems(
+          items.map((i) =>
+            i.id === id ? { ...i, quantity: remaining } : i
+          )
+        );
+      }
+
+      await persistStats({
+        ...stats,
+        consumedCount: stats.consumedCount + safeUsed,
+        expiredTossedCount: stats.expiredTossedCount + safeTossed,
       });
     },
     [items, persistItems, stats, persistStats]
@@ -375,6 +505,7 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         moveItemToFreezer,
         consumeItem,
         tossExpiredItem,
+        resolveMultiItem,
         updateSettings,
         resetDemoData,
       }}

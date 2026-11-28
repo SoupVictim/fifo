@@ -6,12 +6,24 @@ export type ViewMode = 'tiles' | 'list';
 
 export type SortOption = 'expiry' | 'name' | 'category';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export interface FoodHistoryEntry {
+  id: string;
+  /** ISO timestamp */
+  timestamp: string;
+  action: string;
+  details?: string;
+}
+
 export interface FoodItem {
   id: string;
   name: string;
   brand?: string;
   barcode?: string;
   category: FoodCategory;
+  /** Item count (e.g. 6 for a box of eggs); defaults to 1 */
+  quantity?: number;
   /** ISO date string YYYY-MM-DD */
   expiryDate: string;
   createdAt: string;
@@ -21,6 +33,8 @@ export interface FoodItem {
   openedAt?: string;
   /** Optional photo URI captured by user or fetched via barcode */
   photoUri?: string;
+  /** Chronological history of updates (newest first) */
+  history?: FoodHistoryEntry[];
 }
 
 export interface FifoSettings {
@@ -32,6 +46,8 @@ export interface FifoSettings {
   openedCapDays: number;
   autoBarcodeLookup: boolean;
   defaultViewMode: ViewMode;
+  themeMode?: ThemeMode;
+  accountName?: string;
 }
 
 export interface WasteStats {
