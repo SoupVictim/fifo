@@ -23,6 +23,7 @@ export function FoodItemCard({
   const daysRemaining = getDaysRemaining(item.expiryDate);
   const categoryMeta = getCategoryMeta(item.category);
   const isFrozen = item.category === 'Frozen';
+  const qty = item.quantity ?? 1;
 
   if (mode === 'tiles') {
     return (
@@ -58,6 +59,11 @@ export function FoodItemCard({
             <Text style={styles.metaDateText}>
               Exp {formatShortDate(item.expiryDate)}
             </Text>
+            {qty > 1 && (
+              <View style={styles.qtyMiniPill}>
+                <Text style={styles.qtyMiniText}>×{qty}</Text>
+              </View>
+            )}
             {item.isOpened && (
               <View style={styles.openedMiniPill}>
                 <Text style={styles.openedMiniText}>Opened</Text>
@@ -107,6 +113,11 @@ export function FoodItemCard({
           <Text style={styles.metaDateText}>
             Exp {formatShortDate(item.expiryDate)}
           </Text>
+          {qty > 1 && (
+            <View style={styles.qtyMiniPill}>
+              <Text style={styles.qtyMiniText}>×{qty}</Text>
+            </View>
+          )}
           {item.isOpened && (
             <View style={styles.openedMiniPill}>
               <Text style={styles.openedMiniText}>Opened</Text>
@@ -163,6 +174,19 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 8,
     bottom: -14,
+  },
+  qtyMiniPill: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+  },
+  qtyMiniText: {
+    color: '#0F172A',
+    fontSize: 11,
+    fontWeight: '800',
   },
   tileBody: {
     paddingHorizontal: 2,

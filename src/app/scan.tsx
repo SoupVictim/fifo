@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -8,6 +11,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { CameraView, FocusMode, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
@@ -36,9 +40,44 @@ const ZOOM_PRESETS = [
 
 export default function ScanScreen() {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { settings, addItem } = useFifo();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView | null>(null);
+
+  // Step Navigation (1 = Scan Expiry Camera, 2 = Confirm & Save)
+  const [currentStep, setCurrentStep] = useState<1 | 2>(1);
+  const autoRequestedRef = useRef(false);
+  const [showBarcodeModal, setShowBarcodeModal] = useState(false);
+  const barcodeModalOpacity = useRef(new Animated.Value(0)).current;
+  const barcodeModalScale = useRef(new Animated.Value(0.95)).current;
+
+  const openBarcodeModal = () => {
+    setLastBarcode(null);
+    barcodeModalOpacity.setValue(0);
+    barcodeModalScale.setValue(0.95);
+    setShowBarcodeModal(true);
+    Animated.parallel([
+      Animated.timing(barcodeModalOpacity, {
+        toValue: 1,
+        duration: 130,
+        useNativeDriver: true,
+      }),
+      Animated.timing(barcodeModalScale, {
+        toValue: 1,
+        duration: 130,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const closeBarcodeModal = () => {
+    setShowBarcodeModal(false);
+  };
+
+  // Animated Tick on Successful Date Recognition
+  const [showSuccessTick, setShowSuccessTick] = useState(false);
+  const tickScale = useRef(new Animated.Value(0)).current;
 
   // Camera Hardware Controls (Zoom, Autofocus, Torch)
   const [torchEnabled, setTorchEnabled] = useState(false);
@@ -61,6 +100,7 @@ export default function ScanScreen() {
   // Form State
   const [itemName, setItemName] = useState('');
   const [itemBrand, setItemBrand] = useState('');
+  const [quantity, setQuantity] = useState(1);
   const [category, setCategory] = useState<FoodCategory>('Fresh');
   const [expiryDate, setExpiryDate] = useState<string>(() =>
     addDaysToIso(getTodayIso(), 3)
@@ -76,6 +116,28 @@ export default function ScanScreen() {
   useEffect(() => {
     setReminderDays(settings.defaultReminderDays);
   }, [settings.defaultReminderDays]);
+
+  // Auto-request camera permission once when opening the Scan screen
+  useEffect(() => {
+    if (
+      Platform.OS !== 'web' &&
+      permission &&
+      !permission.granted &&
+      permission.canAskAgain &&
+      !autoRequestedRef.current
+    ) {
+      autoRequestedRef.current = true;
+      requestPermission().catch(() => {});
+    }
+  }, [permission, requestPermission]);
+
+  const handleEnableCameraPress = async () => {
+    if (permission && !permission.canAskAgain) {
+      Linking.openSettings().catch(() => {});
+      return;
+    }
+    await requestPermission().catch(() => {});
+  };
 
   const triggerStrongConfirmFeedback = (
     title: string,
@@ -113,22 +175,39 @@ export default function ScanScreen() {
     handleTapToRefocus();
   };
 
+  const playDateSuccessAndAdvance = (iso: string, matchedLabel?: string) => {
+    setExpiryDate(iso);
+    setDateWasScanned(true);
+    const formatted = formatReadableDate(iso);
+    setStatusMessage(`✓ Expiry Date Found: ${formatted}`);
+    triggerStrongConfirmFeedback(
+      'EXPIRY DATE RECOGNISED',
+      matchedLabel ? `${formatted} (${matchedLabel})` : formatted,
+      'success'
+    );
+    setShowSuccessTick(true);
+    tickScale.setValue(0.2);
+    Animated.spring(tickScale, {
+      toValue: 1,
+      friction: 5,
+      tension: 120,
+      useNativeDriver: true,
+    }).start();
+
+    setTimeout(() => {
+      setShowSuccessTick(false);
+      tickScale.setValue(0);
+      setCurrentStep(2);
+    }, 950);
+  };
+
   const handleScanExpiryDateFromCamera = async () => {
-    if (isScanningOcr) return;
+    if (isScanningOcr || showSuccessTick) return;
 
     // Web / no-camera fallback simulation so desktop testing works
     if (!permission?.granted || !cameraRef.current || Platform.OS === 'web') {
       const simulatedDate = addDaysToIso(getTodayIso(), 4);
-      setExpiryDate(simulatedDate);
-      setDateWasScanned(true);
-      setStatusMessage(
-        `Expiry Date Locked: ${formatReadableDate(simulatedDate)}`
-      );
-      triggerStrongConfirmFeedback(
-        'EXPIRY DATE RECOGNISED',
-        formatReadableDate(simulatedDate),
-        'success'
-      );
+      playDateSuccessAndAdvance(simulatedDate);
       return;
     }
 
@@ -151,37 +230,34 @@ export default function ScanScreen() {
       const result = await recognizeExpiryFromImage({
         uri: frame.uri,
         base64: frame.base64,
+        width: frame.width,
+        height: frame.height,
       });
 
       setIsScanningOcr(false);
 
       if (result.parsed) {
-        setExpiryDate(result.parsed.isoDate);
-        setDateWasScanned(true);
-        const formatted = formatReadableDate(result.parsed.isoDate);
-        setStatusMessage(`✓ Expiry Date Found: ${formatted}`);
-        triggerStrongConfirmFeedback(
-          'EXPIRY DATE RECOGNISED',
-          `${formatted} (${result.parsed.matchedText})`,
-          'success'
+        playDateSuccessAndAdvance(
+          result.parsed.isoDate,
+          result.parsed.matchedText
         );
       } else if (result.rawText) {
         const snippet = result.rawText.replace(/\s+/g, ' ').slice(0, 28);
         setStatusMessage(
-          `Read "${snippet}" — try 2x Zoom or adjust date below`
+          `Read "${snippet}" — try 2x Zoom or Skip below`
         );
         triggerStrongConfirmFeedback(
           'DATE NOT CLEAR YET',
-          'Try 2x 🔍 Close-Up Zoom or use -1d / +1d buttons below',
+          'Center date in green box, try 2x 🔍 Zoom, or Skip',
           'warning'
         );
       } else {
         setStatusMessage(
-          'No date detected — tap 2x 🔍 for small print or adjust below'
+          'No date in green box — try 2x 🔍 Zoom or Skip below'
         );
         triggerStrongConfirmFeedback(
           'COULD NOT READ DATE',
-          'Tap 2x 🔍 Zoom for tiny print or use the date buttons below',
+          'Center the date inside the green box or tap Skip',
           'warning'
         );
       }
@@ -214,7 +290,7 @@ export default function ScanScreen() {
 
   const handleBarcodeScanned = async ({ data }: { data: string }) => {
     if (
-      !settings.autoBarcodeLookup ||
+      !showBarcodeModal ||
       isLookingUpBarcode ||
       data === lastBarcode
     ) {
@@ -222,10 +298,15 @@ export default function ScanScreen() {
     }
     setLastBarcode(data);
     setIsLookingUpBarcode(true);
-    setStatusMessage(`Looking up barcode ${data}...`);
+    if (Platform.OS !== 'web') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {}
+      );
+    }
 
     const info = await lookupBarcodeOpenFoodFacts(data);
     setIsLookingUpBarcode(false);
+    setShowBarcodeModal(false);
 
     if (info) {
       setItemName(info.name);
@@ -235,20 +316,8 @@ export default function ScanScreen() {
       if (info.imageUrl && !photoUri) {
         setPhotoUri(info.imageUrl);
       }
-      setStatusMessage(`✓ Barcode Matched: ${info.name}`);
-      triggerStrongConfirmFeedback(
-        'BARCODE RECOGNISED',
-        info.name,
-        'success'
-      );
     } else {
       setBarcodeWasScanned(true);
-      setStatusMessage(`Barcode scanned — type item name below`);
-      triggerStrongConfirmFeedback(
-        'BARCODE SCANNED',
-        'Product not in public database — type name below',
-        'warning'
-      );
     }
   };
 
@@ -267,6 +336,7 @@ export default function ScanScreen() {
       brand: itemBrand.trim() || undefined,
       barcode: lastBarcode || undefined,
       category,
+      quantity,
       expiryDate,
       reminderDaysBefore: reminderDays,
       photoUri,
@@ -276,13 +346,20 @@ export default function ScanScreen() {
         () => {}
       );
     }
-    router.replace('/');
+    router.replace({
+      pathname: '/',
+      params: {
+        addedName: finalName,
+        addedDays: String(getDaysRemaining(expiryDate)),
+      },
+    });
   };
 
   const daysRemaining = getDaysRemaining(expiryDate);
   const cameraGranted = permission?.granted;
   const isSuccessFlash = visualAlertBanner?.type === 'success';
   const nameSectionComplete = barcodeWasScanned || itemName.trim().length > 0;
+  const cameraContainerHeight = Math.max(460, Math.round(windowHeight * 0.56));
 
   return (
     <View style={[styles.screen, { paddingTop: Math.max(insets.top, 10) }]}>
@@ -293,7 +370,9 @@ export default function ScanScreen() {
       >
         {/* Top Bar */}
         <View style={styles.topHeader}>
-          <Text style={styles.title}>Scan Food Item</Text>
+          <Text style={styles.title}>
+            {currentStep === 1 ? 'Scan Food Item' : 'Confirm & Save'}
+          </Text>
           <Pressable
             onPress={() => router.back()}
             style={styles.closeBtn}
@@ -303,453 +382,728 @@ export default function ScanScreen() {
           </Pressable>
         </View>
 
-        {/* Larger Camera Window (310px) with Close-Up Zoom & Tap-to-Focus */}
-        <View
-          style={[
-            styles.cameraContainer,
-            isSuccessFlash && styles.cameraContainerSuccessBorder,
-          ]}
-        >
-          {cameraGranted ? (
-            <CameraView
-              ref={cameraRef}
-              style={styles.cameraPreview}
-              facing="back"
-              zoom={zoomLevel}
-              autofocus={focusMode}
-              enableTorch={torchEnabled}
-              barcodeScannerSettings={{
-                barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'],
-              }}
-              onBarcodeScanned={handleBarcodeScanned}
-            />
-          ) : (
-            <View style={styles.cameraFallbackBg}>
-              <FifoIcon name="camera" size={32} color="#10B981" />
-              <Text style={styles.fallbackTitle}>Camera Access Needed</Text>
-              <Text style={styles.fallbackSub}>
-                Allow camera access to scan expiry dates & barcodes
-              </Text>
-              <Pressable
-                onPress={requestPermission}
-                style={styles.grantPermissionBtn}
-              >
-                <Text style={styles.grantPermissionBtnText}>
-                  Enable Camera
-                </Text>
-              </Pressable>
-            </View>
-          )}
-
-          {/* Camera HUD Overlay */}
+        {/* 2-Step Progress Indicator */}
+        <View style={styles.stepperBar}>
           <Pressable
-            onPress={handleTapToRefocus}
-            style={styles.cameraOverlay}
+            onPress={() => setCurrentStep(1)}
+            style={[
+              styles.stepTab,
+              currentStep === 1 && styles.stepTabActive,
+            ]}
           >
-            {/* Top Status Bar & Torch Button */}
-            <View style={styles.hudTopRow}>
-              <View style={styles.statusPill}>
-                {isScanningOcr || isLookingUpBarcode ? (
-                  <ActivityIndicator size="small" color="#10B981" />
-                ) : (
-                  <View style={styles.statusDot} />
-                )}
-                <Text style={styles.statusText} numberOfLines={1}>
-                  {isRefocusing
-                    ? 'Refocusing lens for close-up...'
-                    : statusMessage}
-                </Text>
-              </View>
-
-              {cameraGranted && (
-                <Pressable
-                  onPress={() => setTorchEnabled((t) => !t)}
-                  style={[
-                    styles.torchBtn,
-                    torchEnabled && styles.torchBtnActive,
-                  ]}
-                  accessibilityLabel="Toggle flashlight"
-                >
-                  <FifoIcon
-                    name="zap"
-                    size={18}
-                    color={torchEnabled ? '#0F172A' : '#FFFFFF'}
-                  />
-                </Pressable>
-              )}
-            </View>
-
-            {/* Center Target Reticle + Big Visual Alert Overlay */}
             <View
               style={[
-                styles.reticleBox,
-                isSuccessFlash && styles.reticleBoxSuccess,
-                isRefocusing && styles.reticleBoxRefocusing,
+                styles.stepBadge,
+                currentStep === 1 && styles.stepBadgeActive,
               ]}
             >
-              <View style={[styles.corner, styles.cornerTL]} />
-              <View style={[styles.corner, styles.cornerTR]} />
-              <View style={[styles.corner, styles.cornerBL]} />
-              <View style={[styles.corner, styles.cornerBR]} />
+              <Text
+                style={[
+                  styles.stepBadgeText,
+                  currentStep === 1 && styles.stepBadgeTextActive,
+                ]}
+              >
+                1
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.stepTabLabel,
+                currentStep === 1 && styles.stepTabLabelActive,
+              ]}
+            >
+              Scan Label
+            </Text>
+          </Pressable>
 
-              {visualAlertBanner ? (
-                <View
-                  style={[
-                    styles.visualAlertBox,
-                    visualAlertBanner.type === 'warning' &&
-                      styles.visualAlertBoxWarning,
-                  ]}
-                >
-                  <FifoIcon
-                    name={
-                      visualAlertBanner.type === 'success'
-                        ? 'check-circle'
-                        : 'bell'
-                    }
-                    size={22}
-                    color="#FFFFFF"
+          <View style={styles.stepConnector} />
+
+          <Pressable
+            onPress={() => setCurrentStep(2)}
+            style={[
+              styles.stepTab,
+              currentStep === 2 && styles.stepTabActive,
+            ]}
+          >
+            <View
+              style={[
+                styles.stepBadge,
+                currentStep === 2 && styles.stepBadgeActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.stepBadgeText,
+                  currentStep === 2 && styles.stepBadgeTextActive,
+                ]}
+              >
+                2
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.stepTabLabel,
+                currentStep === 2 && styles.stepTabLabelActive,
+              ]}
+            >
+              Confirm & Save
+            </Text>
+          </Pressable>
+        </View>
+
+        {currentStep === 1 ? (
+          <>
+            {/* STEP 1: Larger, Expiry-Only Camera Window */}
+            <View
+              style={[
+                styles.cameraContainer,
+                { height: cameraContainerHeight },
+                (isSuccessFlash || showSuccessTick) &&
+                  styles.cameraContainerSuccessBorder,
+              ]}
+            >
+              {cameraGranted ? (
+                <>
+                  <CameraView
+                    ref={cameraRef}
+                    style={styles.cameraPreview}
+                    facing="back"
+                    zoom={zoomLevel}
+                    autofocus={focusMode}
+                    enableTorch={torchEnabled}
                   />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.visualAlertTitle}>
-                      {visualAlertBanner.title}
-                    </Text>
-                    <Text
-                      style={styles.visualAlertSubtitle}
-                      numberOfLines={2}
-                    >
-                      {visualAlertBanner.subtitle}
-                    </Text>
-                  </View>
-                </View>
+
+                  {/* Camera HUD Overlay (only rendered when camera is granted) */}
+                  <Pressable
+                    onPress={handleTapToRefocus}
+                    style={styles.cameraOverlay}
+                  >
+                    {/* 4-sided dark letterbox mask with green focus box directly inside the cutout for exact alignment */}
+                    <View style={styles.vignetteContainer} pointerEvents="none">
+                      <View style={styles.vignetteTop} />
+                      <View style={styles.vignetteMiddleRow}>
+                        <View style={styles.vignetteSide} />
+                        <View
+                          style={[
+                            styles.reticleBox,
+                            (isSuccessFlash || showSuccessTick) &&
+                              styles.reticleBoxSuccess,
+                            isRefocusing && styles.reticleBoxRefocusing,
+                          ]}
+                        >
+                          <View style={[styles.corner, styles.cornerTL]} />
+                          <View style={[styles.corner, styles.cornerTR]} />
+                          <View style={[styles.corner, styles.cornerBL]} />
+                          <View style={[styles.corner, styles.cornerBR]} />
+
+                          {showSuccessTick ? (
+                            <Animated.View
+                              style={[
+                                styles.successTickCircleWrap,
+                                { transform: [{ scale: tickScale }] },
+                              ]}
+                            >
+                              <View style={styles.successTickCircle}>
+                                <FifoIcon
+                                  name="check"
+                                  size={30}
+                                  color="#FFFFFF"
+                                  strokeWidth={3.5}
+                                />
+                              </View>
+                              <Text style={styles.successTickDateText}>
+                                {formatReadableDate(expiryDate)}
+                              </Text>
+                            </Animated.View>
+                          ) : visualAlertBanner ? (
+                            <View
+                              style={[
+                                styles.visualAlertBox,
+                                visualAlertBanner.type === 'warning' &&
+                                  styles.visualAlertBoxWarning,
+                              ]}
+                            >
+                              <FifoIcon
+                                name={
+                                  visualAlertBanner.type === 'success'
+                                    ? 'check-circle'
+                                    : 'bell'
+                                }
+                                size={22}
+                                color="#FFFFFF"
+                              />
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.visualAlertTitle}>
+                                  {visualAlertBanner.title}
+                                </Text>
+                                <Text
+                                  style={styles.visualAlertSubtitle}
+                                  numberOfLines={2}
+                                >
+                                  {visualAlertBanner.subtitle}
+                                </Text>
+                              </View>
+                            </View>
+                          ) : (
+                            <Text style={styles.reticleHintMinimal}>
+                              Center expiry date here • Tap to focus
+                            </Text>
+                          )}
+                        </View>
+                        <View style={styles.vignetteSide} />
+                      </View>
+                      <View style={styles.vignetteBottom} />
+                    </View>
+
+                    {/* Top Status Pill & Torch */}
+                    <View style={styles.hudTopRow}>
+                      <View style={styles.statusPill}>
+                        {isScanningOcr ? (
+                          <ActivityIndicator size="small" color="#10B981" />
+                        ) : (
+                          <View style={styles.statusDot} />
+                        )}
+                        <Text style={styles.statusText} numberOfLines={1}>
+                          {isRefocusing ? 'Refocusing...' : statusMessage}
+                        </Text>
+                      </View>
+
+                      <Pressable
+                        onPress={() => setTorchEnabled((t) => !t)}
+                        style={[
+                          styles.torchBtn,
+                          torchEnabled && styles.torchBtnActive,
+                        ]}
+                        accessibilityLabel="Toggle flashlight"
+                      >
+                        <FifoIcon
+                          name="zap"
+                          size={18}
+                          color={torchEnabled ? '#0F172A' : '#FFFFFF'}
+                        />
+                      </Pressable>
+                    </View>
+
+                    {/* Bottom Camera Controls: Zoom + Read Date + Quick Photo */}
+                    <View style={styles.hudBottomStack}>
+                      <View style={styles.zoomBar}>
+                        {ZOOM_PRESETS.map((preset) => {
+                          const active = zoomLevel === preset.value;
+                          return (
+                            <Pressable
+                              key={preset.label}
+                              onPress={() => handleSelectZoom(preset.value)}
+                              style={[
+                                styles.zoomChip,
+                                active && styles.zoomChipActive,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.zoomChipText,
+                                  active && styles.zoomChipTextActive,
+                                ]}
+                              >
+                                {preset.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+
+                      <View style={styles.hudBottomRow}>
+                        <Pressable
+                          onPress={handleScanExpiryDateFromCamera}
+                          disabled={isScanningOcr || showSuccessTick}
+                          style={({ pressed }) => [
+                            styles.scanDateTrigger,
+                            pressed && { opacity: 0.9 },
+                          ]}
+                        >
+                          {isScanningOcr ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <FifoIcon
+                              name="maximize"
+                              size={18}
+                              color="#FFFFFF"
+                            />
+                          )}
+                          <Text style={styles.scanDateTriggerText}>
+                            {isScanningOcr
+                              ? 'Reading Date...'
+                              : 'Read Expiry Date'}
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          onPress={handleSnapThumbnailPhoto}
+                          style={({ pressed }) => [
+                            styles.snapIconBtn,
+                            photoUri && styles.snapIconBtnDone,
+                            pressed && { opacity: 0.85 },
+                          ]}
+                          accessibilityLabel="Take item photo"
+                        >
+                          <FifoIcon
+                            name="camera"
+                            size={19}
+                            color={photoUri ? '#064E3B' : '#FFFFFF'}
+                          />
+                        </Pressable>
+                      </View>
+                    </View>
+                  </Pressable>
+                </>
               ) : (
-                <View style={styles.reticlePromptWrap}>
-                  <Text style={styles.reticleLabel}>
-                    PLACE EXPIRY DATE OR BARCODE HERE
+                <View style={styles.cameraFallbackBg}>
+                  <FifoIcon name="camera" size={34} color="#10B981" />
+                  <Text style={styles.fallbackTitle}>Camera Access Needed</Text>
+                  <Text style={styles.fallbackSub}>
+                    {permission && !permission.canAskAgain
+                      ? 'Camera permission is disabled in Android Settings'
+                      : 'Allow camera access to scan expiry dates & barcodes'}
                   </Text>
-                  <Text style={styles.reticleSubLabel}>
-                    Tap frame to refocus • Use 2x/3x for small text
-                  </Text>
+                  <Pressable
+                    onPress={handleEnableCameraPress}
+                    style={({ pressed }) => [
+                      styles.grantPermissionBtn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.grantPermissionBtnText}>
+                      {permission && !permission.canAskAgain
+                        ? 'Open Camera Settings'
+                        : 'Enable Camera'}
+                    </Text>
+                  </Pressable>
                 </View>
               )}
             </View>
 
-            {/* Bottom Controls inside Camera: Close-Up Zoom + Read Date + Photo */}
-            <View style={styles.hudBottomStack}>
-              {cameraGranted && (
-                <View style={styles.zoomBar}>
-                  {ZOOM_PRESETS.map((preset) => {
-                    const active = zoomLevel === preset.value;
+            {/* Clean Skip / Enter Manually Button */}
+            <Pressable
+              onPress={() => setCurrentStep(2)}
+              style={({ pressed }) => [
+                styles.skipStepBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.skipStepBtnText}>
+                Skip / Enter Manually →
+              </Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            {/* STEP 2: Confirm & Save Details Page */}
+            <View
+              style={[
+                styles.stepCard,
+                dateWasScanned && styles.stepCardCompleted,
+              ]}
+            >
+              <View style={styles.stepHeaderRow}>
+                <Text
+                  style={[
+                    styles.sectionHeaderLabel,
+                    dateWasScanned && styles.sectionHeaderLabelCompleted,
+                  ]}
+                >
+                  EXPIRY / BEST BEFORE DATE
+                </Text>
+
+                {dateWasScanned ? (
+                  <View style={styles.completedTickBadge}>
+                    <FifoIcon
+                      name="check"
+                      size={15}
+                      color="#FFFFFF"
+                      strokeWidth={3}
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.pendingStepPill}>
+                    <Text style={styles.pendingStepText}>Adjust date</Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.expiryMainRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.expiryDateBig}>
+                    {formatReadableDate(expiryDate)}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.expiryDaysSubtitle,
+                      dateWasScanned && { color: '#047857' },
+                    ]}
+                  >
+                    {daysRemaining === 0
+                      ? 'Expires Today!'
+                      : daysRemaining < 0
+                      ? `Expired ${Math.abs(daysRemaining)} days ago`
+                      : `Expires in ${daysRemaining} ${
+                          daysRemaining === 1 ? 'day' : 'days'
+                        }`}
+                  </Text>
+                </View>
+                <DayExpiryCircle
+                  daysRemaining={daysRemaining}
+                  isFrozen={category === 'Frozen'}
+                  size={64}
+                  strokeWidth={5}
+                  elevated={dateWasScanned}
+                />
+              </View>
+
+              <View style={styles.quickDaysRow}>
+                {[
+                  { label: '-1d', delta: -1 },
+                  { label: '+1d', delta: 1 },
+                  { label: '+3d', delta: 3 },
+                  { label: '+1w', delta: 7 },
+                  { label: '+1m', delta: 30 },
+                ].map((step) => (
+                  <Pressable
+                    key={step.label}
+                    onPress={() => adjustExpiryByDays(step.delta)}
+                    style={({ pressed }) => [
+                      styles.dayStepPill,
+                      dateWasScanned && styles.dayStepPillOnGreen,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.dayStepText}>{step.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            {/* Food Item Name & Barcode Box */}
+            <View
+              style={[
+                styles.stepCard,
+                nameSectionComplete && styles.stepCardCompleted,
+              ]}
+            >
+              <View style={styles.stepHeaderRow}>
+                <View style={styles.labelWithIconRow}>
+                  <FifoIcon
+                    name="barcode"
+                    size={16}
+                    color={nameSectionComplete ? '#065F46' : '#334155'}
+                  />
+                  <Text
+                    style={[
+                      styles.sectionHeaderLabel,
+                      nameSectionComplete && styles.sectionHeaderLabelCompleted,
+                    ]}
+                  >
+                    FOOD ITEM NAME
+                  </Text>
+                </View>
+
+                {nameSectionComplete ? (
+                  <View style={styles.completedTickBadge}>
+                    <FifoIcon
+                      name="check"
+                      size={15}
+                      color="#FFFFFF"
+                      strokeWidth={3}
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.pendingStepPill}>
+                    <FifoIcon name="barcode" size={13} color="#475569" />
+                    <Text style={styles.pendingStepText}>Type item name</Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.identityRow}>
+                <Pressable
+                  onPress={
+                    photoUri
+                      ? () => setPhotoUri(undefined)
+                      : () => setCurrentStep(1)
+                  }
+                >
+                  <FoodThumbnail
+                    photoUri={photoUri}
+                    category={category}
+                    variant="large"
+                  />
+                </Pressable>
+
+                <View style={styles.nameColumn}>
+                  <View
+                    style={[
+                      styles.nameInputWrap,
+                      nameSectionComplete && styles.nameInputWrapOnGreen,
+                    ]}
+                  >
+                    <TextInput
+                      value={itemName}
+                      onChangeText={setItemName}
+                      placeholder="e.g. Milk, Chicken Breast..."
+                      placeholderTextColor="#94A3B8"
+                      style={styles.nameInput}
+                    />
+                    <Pressable
+                      onPress={openBarcodeModal}
+                      style={({ pressed }) => [
+                        styles.barcodePopupBtn,
+                        pressed && styles.pressed,
+                      ]}
+                      accessibilityLabel="Scan product barcode"
+                    >
+                      <FifoIcon name="barcode" size={18} color="#FFFFFF" />
+                      <Text style={styles.barcodePopupBtnText}>Scan</Text>
+                    </Pressable>
+                  </View>
+                  <Text
+                    style={[
+                      styles.thumbSubHint,
+                      nameSectionComplete && { color: '#065F46' },
+                    ]}
+                  >
+                    {photoUri
+                      ? 'Photo attached (tap image to clear)'
+                      : `Using ${category} icon placeholder`}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Quantity Stepper (matches Item Details page) */}
+              <View style={styles.qtyRow}>
+                <View>
+                  <Text
+                    style={[
+                      styles.sectionHeaderLabel,
+                      nameSectionComplete && styles.sectionHeaderLabelCompleted,
+                    ]}
+                  >
+                    QUANTITY
+                  </Text>
+                  <Text
+                    style={[
+                      styles.thumbSubHint,
+                      { marginTop: 2, marginLeft: 0 },
+                      nameSectionComplete && { color: '#065F46' },
+                    ]}
+                  >
+                    {quantity > 1
+                      ? `${quantity} items in this pack`
+                      : 'Single item'}
+                  </Text>
+                </View>
+
+                <View style={styles.qtyStepper}>
+                  <Pressable
+                    onPress={() => setQuantity((q) => Math.max(1, q - 1))}
+                    style={({ pressed }) => [
+                      styles.qtyStepBtn,
+                      nameSectionComplete && styles.dayStepPillOnGreen,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.qtyStepBtnText}>−</Text>
+                  </Pressable>
+                  <Text style={styles.qtyValueText}>{quantity}</Text>
+                  <Pressable
+                    onPress={() => setQuantity((q) => q + 1)}
+                    style={({ pressed }) => [
+                      styles.qtyStepBtn,
+                      nameSectionComplete && styles.dayStepPillOnGreen,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.qtyStepBtnText}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            {/* Category, Alert Lead Time & Navigation/Save Buttons */}
+            <View style={styles.stepCard}>
+              <View>
+                <Text style={styles.sectionHeaderLabel}>STORAGE CATEGORY</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.categoryScroll}
+                >
+                  {CATEGORIES.map((cat) => {
+                    const active = category === cat.id;
                     return (
                       <Pressable
-                        key={preset.label}
-                        onPress={() => handleSelectZoom(preset.value)}
-                        style={[
-                          styles.zoomChip,
-                          active && styles.zoomChipActive,
-                        ]}
+                        key={cat.id}
+                        onPress={() => setCategory(cat.id)}
+                        style={[styles.catPill, active && styles.catPillActive]}
+                      >
+                        <Text style={styles.catEmoji}>{cat.emoji}</Text>
+                        <Text
+                          style={[
+                            styles.catPillText,
+                            active && styles.catPillTextActive,
+                          ]}
+                        >
+                          {cat.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
+              <View style={styles.divider} />
+
+              <View style={styles.reminderSection}>
+                <Text style={styles.sectionHeaderLabel}>
+                  NOTIFY ME BEFORE EXPIRY
+                </Text>
+                <View style={styles.leadRow}>
+                  {([1, 2, 3] as ReminderLeadDays[]).map((d) => {
+                    const active = reminderDays === d;
+                    return (
+                      <Pressable
+                        key={d}
+                        onPress={() => setReminderDays(d)}
+                        style={[styles.leadBtn, active && styles.leadBtnActive]}
                       >
                         <Text
                           style={[
-                            styles.zoomChipText,
-                            active && styles.zoomChipTextActive,
+                            styles.leadBtnText,
+                            active && styles.leadBtnTextActive,
                           ]}
                         >
-                          {preset.label}
+                          {d} {d === 1 ? 'Day Before' : 'Days Before'}
                         </Text>
                       </Pressable>
                     );
                   })}
                 </View>
-              )}
+              </View>
 
-              <View style={styles.hudBottomRow}>
+              <View style={styles.step2FooterRow}>
                 <Pressable
-                  onPress={handleScanExpiryDateFromCamera}
-                  disabled={isScanningOcr}
+                  onPress={() => setCurrentStep(1)}
                   style={({ pressed }) => [
-                    styles.scanDateTrigger,
-                    pressed && { opacity: 0.9 },
+                    styles.backStepBtn,
+                    pressed && styles.pressed,
                   ]}
                 >
-                  {isScanningOcr ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <FifoIcon name="maximize" size={18} color="#FFFFFF" />
-                  )}
-                  <Text style={styles.scanDateTriggerText}>
-                    {isScanningOcr ? 'Reading Date...' : 'Read Expiry Date'}
-                  </Text>
+                  <Text style={styles.backStepBtnText}>← Scan</Text>
                 </Pressable>
 
-                {cameraGranted && (
-                  <Pressable
-                    onPress={handleSnapThumbnailPhoto}
-                    style={({ pressed }) => [
-                      styles.snapThumbTrigger,
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <FifoIcon name="camera" size={17} color="#FFFFFF" />
-                    <Text style={styles.snapThumbTriggerText}>
-                      {photoUri ? 'Retake' : 'Photo'}
-                    </Text>
-                  </Pressable>
-                )}
+                <Pressable
+                  onPress={handleSaveItem}
+                  style={({ pressed }) => [
+                    styles.saveCtaBtn,
+                    { flex: 1 },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <FifoIcon name="check" size={20} color="#FFFFFF" />
+                  <Text style={styles.saveCtaText}>Save to Kitchen</Text>
+                </Pressable>
               </View>
             </View>
-          </Pressable>
-        </View>
+          </>
+        )}
+      </ScrollView>
 
-        {/* STEP 1 COMPONENT: Expiry / Best Before Date Box (Highlights Green + Top-Right Checkmark when scanned/set) */}
-        <View
+      {/* Step 2 Barcode Scanner Popup Modal (Fast Animated Open/Close) */}
+      <Modal
+        visible={showBarcodeModal}
+        animationType="none"
+        transparent
+        onRequestClose={closeBarcodeModal}
+      >
+        <Animated.View
           style={[
-            styles.stepCard,
-            dateWasScanned && styles.stepCardCompleted,
+            styles.barcodeModalBackdrop,
+            { opacity: barcodeModalOpacity },
           ]}
         >
-          {/* Top Header Row with Checkmark in Top-Right */}
-          <View style={styles.stepHeaderRow}>
-            <Text
-              style={[
-                styles.sectionHeaderLabel,
-                dateWasScanned && styles.sectionHeaderLabelCompleted,
-              ]}
-            >
-              EXPIRY / BEST BEFORE DATE
-            </Text>
-
-            {dateWasScanned ? (
-              <View style={styles.completedTickBadge}>
-                <FifoIcon
-                  name="check"
-                  size={15}
-                  color="#FFFFFF"
-                  strokeWidth={3}
-                />
-              </View>
-            ) : (
-              <View style={styles.pendingStepPill}>
-                <Text style={styles.pendingStepText}>Scan or adjust</Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.expiryMainRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.expiryDateBig}>
-                {formatReadableDate(expiryDate)}
-              </Text>
-              <Text
-                style={[
-                  styles.expiryDaysSubtitle,
-                  dateWasScanned && { color: '#047857' },
-                ]}
-              >
-                {daysRemaining === 0
-                  ? 'Expires Today!'
-                  : daysRemaining < 0
-                  ? `Expired ${Math.abs(daysRemaining)} days ago`
-                  : `Expires in ${daysRemaining} ${
-                      daysRemaining === 1 ? 'day' : 'days'
-                    }`}
-              </Text>
-            </View>
-            <DayExpiryCircle
-              daysRemaining={daysRemaining}
-              isFrozen={category === 'Frozen'}
-              size={64}
-              strokeWidth={5}
-              elevated={dateWasScanned}
-            />
-          </View>
-
-          {/* Large 44px Touch-Target Date Step Buttons */}
-          <View style={styles.quickDaysRow}>
-            {[
-              { label: '-1d', delta: -1 },
-              { label: '+1d', delta: 1 },
-              { label: '+3d', delta: 3 },
-              { label: '+1w', delta: 7 },
-              { label: '+1m', delta: 30 },
-            ].map((step) => (
-              <Pressable
-                key={step.label}
-                onPress={() => adjustExpiryByDays(step.delta)}
-                style={({ pressed }) => [
-                  styles.dayStepPill,
-                  dateWasScanned && styles.dayStepPillOnGreen,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.dayStepText}>{step.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        {/* STEP 2 COMPONENT: Food Item Name & Barcode Box (Highlights Green + Top-Right Checkmark + Barcode Icon) */}
-        <View
-          style={[
-            styles.stepCard,
-            nameSectionComplete && styles.stepCardCompleted,
-          ]}
-        >
-          <View style={styles.stepHeaderRow}>
-            <View style={styles.labelWithIconRow}>
-              <FifoIcon
-                name="barcode"
-                size={16}
-                color={nameSectionComplete ? '#065F46' : '#334155'}
-              />
-              <Text
-                style={[
-                  styles.sectionHeaderLabel,
-                  nameSectionComplete && styles.sectionHeaderLabelCompleted,
-                ]}
-              >
-                FOOD ITEM NAME
-              </Text>
-            </View>
-
-            {nameSectionComplete ? (
-              <View style={styles.completedTickBadge}>
-                <FifoIcon
-                  name="check"
-                  size={15}
-                  color="#FFFFFF"
-                  strokeWidth={3}
-                />
-              </View>
-            ) : (
-              <View style={styles.pendingStepPill}>
-                <FifoIcon name="barcode" size={13} color="#475569" />
-                <Text style={styles.pendingStepText}>Scan barcode or type</Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.identityRow}>
-            <Pressable
-              onPress={
-                photoUri
-                  ? () => setPhotoUri(undefined)
-                  : handleSnapThumbnailPhoto
-              }
-            >
-              <FoodThumbnail
-                photoUri={photoUri}
-                category={category}
-                variant="large"
-              />
-            </Pressable>
-
-            <View style={styles.nameColumn}>
-              <View
-                style={[
-                  styles.nameInputWrap,
-                  nameSectionComplete && styles.nameInputWrapOnGreen,
-                ]}
-              >
-                <TextInput
-                  value={itemName}
-                  onChangeText={setItemName}
-                  placeholder="Scan barcode or type name..."
-                  placeholderTextColor="#94A3B8"
-                  style={styles.nameInput}
-                />
-                <FifoIcon
-                  name="barcode"
-                  size={19}
-                  color={nameSectionComplete ? '#059669' : '#94A3B8'}
-                />
-              </View>
-              <Text
-                style={[
-                  styles.thumbSubHint,
-                  nameSectionComplete && { color: '#065F46' },
-                ]}
-              >
-                {photoUri
-                  ? 'Photo attached (tap image to clear)'
-                  : `Using ${category} icon placeholder`}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        {/* STEP 3 COMPONENT: Category, Alert Lead Time & Save Button */}
-        <View style={styles.stepCard}>
-          <View>
-            <Text style={styles.sectionHeaderLabel}>STORAGE CATEGORY</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.categoryScroll}
-            >
-              {CATEGORIES.map((cat) => {
-                const active = category === cat.id;
-                return (
-                  <Pressable
-                    key={cat.id}
-                    onPress={() => setCategory(cat.id)}
-                    style={[styles.catPill, active && styles.catPillActive]}
-                  >
-                    <Text style={styles.catEmoji}>{cat.emoji}</Text>
-                    <Text
-                      style={[
-                        styles.catPillText,
-                        active && styles.catPillTextActive,
-                      ]}
-                    >
-                      {cat.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.reminderSection}>
-            <Text style={styles.sectionHeaderLabel}>
-              NOTIFY ME BEFORE EXPIRY
-            </Text>
-            <View style={styles.leadRow}>
-              {([1, 2, 3] as ReminderLeadDays[]).map((d) => {
-                const active = reminderDays === d;
-                return (
-                  <Pressable
-                    key={d}
-                    onPress={() => setReminderDays(d)}
-                    style={[styles.leadBtn, active && styles.leadBtnActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.leadBtnText,
-                        active && styles.leadBtnTextActive,
-                      ]}
-                    >
-                      {d} {d === 1 ? 'Day Before' : 'Days Before'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <Pressable
-            onPress={handleSaveItem}
-            style={({ pressed }) => [
-              styles.saveCtaBtn,
-              pressed && styles.pressed,
+          <Animated.View
+            style={[
+              styles.barcodeModalCard,
+              { transform: [{ scale: barcodeModalScale }] },
             ]}
           >
-            <FifoIcon name="check" size={20} color="#FFFFFF" />
-            <Text style={styles.saveCtaText}>Save Item to Kitchen</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
+            <View style={styles.barcodeModalHeader}>
+              <View style={styles.labelWithIconRow}>
+                <FifoIcon name="barcode" size={20} color="#059669" />
+                <Text style={styles.barcodeModalTitle}>Scan Barcode</Text>
+              </View>
+              <Pressable
+                onPress={closeBarcodeModal}
+                style={styles.closeBtn}
+                accessibilityLabel="Close barcode scanner"
+              >
+                <FifoIcon name="x" size={18} color="#1E293B" />
+              </Pressable>
+            </View>
+
+            <View style={styles.barcodeCameraBox}>
+              {cameraGranted ? (
+                <>
+                  <CameraView
+                    style={styles.cameraPreview}
+                    facing="back"
+                    autofocus="on"
+                    barcodeScannerSettings={{
+                      barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'],
+                    }}
+                    onBarcodeScanned={handleBarcodeScanned}
+                  />
+                  <View style={styles.barcodeModalOverlay} pointerEvents="none">
+                    <View style={styles.barcodeModalReticle}>
+                      {isLookingUpBarcode ? (
+                        <View style={styles.barcodeLookupPill}>
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                          <Text style={styles.barcodeLookupText}>
+                            Looking up product...
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text style={styles.reticleHintMinimal}>
+                          Point camera at product barcode
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                </>
+              ) : (
+                <View style={styles.cameraFallbackBg}>
+                  <FifoIcon name="camera" size={30} color="#10B981" />
+                  <Text style={styles.fallbackSub}>
+                    Camera access is needed to scan barcodes
+                  </Text>
+                  <Pressable
+                    onPress={handleEnableCameraPress}
+                    style={styles.grantPermissionBtn}
+                  >
+                    <Text style={styles.grantPermissionBtnText}>
+                      Enable Camera
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+
+            <Pressable
+              onPress={closeBarcodeModal}
+              style={styles.barcodeModalCancelBtn}
+            >
+              <Text style={styles.barcodeModalCancelText}>Cancel</Text>
+            </Pressable>
+          </Animated.View>
+        </Animated.View>
+      </Modal>
     </View>
   );
 }
@@ -785,8 +1139,63 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stepperBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 5,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 12,
+  },
+  stepTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  stepTabActive: {
+    backgroundColor: '#ECFDF5',
+  },
+  stepBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBadgeActive: {
+    backgroundColor: '#059669',
+  },
+  stepBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#475569',
+  },
+  stepBadgeTextActive: {
+    color: '#FFFFFF',
+  },
+  stepTabLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  stepTabLabelActive: {
+    color: '#065F46',
+    fontWeight: '800',
+  },
+  stepConnector: {
+    width: 1,
+    height: 20,
+    backgroundColor: '#E2E8F0',
+  },
   cameraContainer: {
-    height: 310,
+    height: 410,
     borderRadius: 26,
     overflow: 'hidden',
     backgroundColor: '#0F172A',
@@ -838,6 +1247,26 @@ const styles = StyleSheet.create({
     padding: 12,
     justifyContent: 'space-between',
   },
+  vignetteContainer: {
+    ...StyleSheet.absoluteFill,
+  },
+  vignetteTop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
+  vignetteMiddleRow: {
+    height: 112,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  vignetteSide: {
+    width: '6%',
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
+  vignetteBottom: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
   hudTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -878,13 +1307,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#FACC15',
   },
   reticleBox: {
-    alignSelf: 'center',
-    width: '90%',
-    height: 92,
+    flex: 1,
+    height: '100%',
     borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: 'rgba(16, 185, 129, 0.65)',
-    backgroundColor: 'rgba(15, 23, 42, 0.32)',
+    borderWidth: 2,
+    borderColor: 'rgba(16, 185, 129, 0.9)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -899,21 +1327,31 @@ const styles = StyleSheet.create({
     borderColor: '#FACC15',
     borderWidth: 2.5,
   },
-  reticlePromptWrap: {
+  successTickCircleWrap: {
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
-  reticleLabel: {
+  successTickCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#10B981',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  successTickDateText: {
     color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    textAlign: 'center',
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: -0.2,
   },
-  reticleSubLabel: {
-    color: '#A7F3D0',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 4,
+  reticleHintMinimal: {
+    color: 'rgba(255, 255, 255, 0.9)',
+    fontSize: 13,
+    fontWeight: '700',
     textAlign: 'center',
   },
   visualAlertBox: {
@@ -1024,21 +1462,139 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
   },
-  snapThumbTrigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  snapIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(15, 23, 42, 0.88)',
-    paddingHorizontal: 15,
-    paddingVertical: 11,
-    borderRadius: 999,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  snapThumbTriggerText: {
+  snapIconBtnDone: {
+    backgroundColor: '#A7F3D0',
+    borderColor: '#10B981',
+  },
+  skipStepBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    height: 52,
+    borderRadius: 16,
+  },
+  skipStepBtnText: {
+    color: '#0F172A',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  barcodePopupBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#059669',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  barcodePopupBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  barcodeModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  barcodeModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 26,
+    padding: 16,
+    gap: 14,
+  },
+  barcodeModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  barcodeModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  barcodeCameraBox: {
+    height: 290,
+    borderRadius: 20,
+    overflow: 'hidden',
+    backgroundColor: '#0F172A',
+    position: 'relative',
+  },
+  barcodeModalOverlay: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  barcodeModalReticle: {
+    width: '90%',
+    height: 110,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#10B981',
+    backgroundColor: 'rgba(15, 23, 42, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  barcodeLookupPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(5, 150, 105, 0.92)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  barcodeLookupText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  barcodeModalCancelBtn: {
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  barcodeModalCancelText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  step2FooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  backStepBtn: {
+    height: 54,
+    paddingHorizontal: 18,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backStepBtnText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#334155',
   },
   stepCard: {
     backgroundColor: '#FFFFFF',
@@ -1183,6 +1739,42 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginTop: 5,
     marginLeft: 2,
+  },
+  qtyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  qtyStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  qtyStepBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qtyStepBtnText: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  qtyValueText: {
+    fontSize: 19,
+    fontWeight: '900',
+    color: '#0F172A',
+    minWidth: 26,
+    textAlign: 'center',
   },
   divider: {
     height: 1,
