@@ -20,6 +20,7 @@ import { FoodCategory, FoodItem, SortOption } from '../types/fifo';
 import { CATEGORIES } from '../utils/categories';
 import { getDaysRemaining } from '../utils/dateParser';
 import { FoodItemCard } from '../components/FoodItemCard';
+import { useFifoTheme } from '../utils/theme';
 
 const FILTER_CATEGORIES: ('All' | FoodCategory)[] = [
   'All',
@@ -28,6 +29,7 @@ const FILTER_CATEGORIES: ('All' | FoodCategory)[] = [
 
 export default function KitchenInventoryScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useFifoTheme();
   const {
     items,
     viewMode,
@@ -259,15 +261,40 @@ export default function KitchenInventoryScreen() {
   };
 
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, 14) }]}>
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: colors.bg, paddingTop: Math.max(insets.top, 14) },
+      ]}
+    >
       {/* Top Header */}
       <View style={styles.headerContainer}>
-        <View>
-          <View style={styles.brandRow}>
-            <View style={styles.brandDot} />
-            <Text style={styles.brandKicker}>FIRST IN, FIRST OUT</Text>
+        <View style={styles.headerLeftGroup}>
+          <Pressable
+            onPress={() => router.push('/settings')}
+            style={({ pressed }) => [
+              styles.accountAvatarBtn,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+              pressed && { opacity: 0.75 },
+            ]}
+            accessibilityLabel="Account and Settings"
+          >
+            <FifoIcon name="user" size={19} color={colors.accent} />
+          </Pressable>
+          <View>
+            <View style={styles.brandRow}>
+              <View style={styles.brandDot} />
+              <Text style={[styles.brandKicker, { color: colors.accent }]}>
+                FIRST IN, FIRST OUT
+              </Text>
+            </View>
+            <Text style={[styles.screenTitle, { color: colors.text }]}>
+              My Kitchen
+            </Text>
           </View>
-          <Text style={styles.screenTitle}>My Kitchen</Text>
         </View>
 
         <View style={styles.headerRight}>
@@ -295,33 +322,38 @@ export default function KitchenInventoryScreen() {
           </View>
 
           {/* 1-Tap View Switcher (Tiles vs List) */}
-          <View style={styles.viewToggleSegment}>
+          <View
+            style={[
+              styles.viewToggleSegment,
+              { backgroundColor: colors.cardAlt },
+            ]}
+          >
             <Pressable
               onPress={() => setViewMode('tiles')}
               style={[
                 styles.viewToggleBtn,
-                viewMode === 'tiles' && styles.viewToggleBtnActive,
+                viewMode === 'tiles' && { backgroundColor: colors.card },
               ]}
               accessibilityLabel="Switch to Tile view"
             >
               <FifoIcon
                 name="grid"
                 size={15}
-                color={viewMode === 'tiles' ? '#0F172A' : '#94A3B8'}
+                color={viewMode === 'tiles' ? colors.text : colors.textMuted}
               />
             </Pressable>
             <Pressable
               onPress={() => setViewMode('list')}
               style={[
                 styles.viewToggleBtn,
-                viewMode === 'list' && styles.viewToggleBtnActive,
+                viewMode === 'list' && { backgroundColor: colors.card },
               ]}
               accessibilityLabel="Switch to List view"
             >
               <FifoIcon
                 name="list"
                 size={15}
-                color={viewMode === 'list' ? '#0F172A' : '#94A3B8'}
+                color={viewMode === 'list' ? colors.text : colors.textMuted}
               />
             </Pressable>
           </View>
@@ -330,18 +362,23 @@ export default function KitchenInventoryScreen() {
 
       {/* Search Bar & Sort Button */}
       <View style={styles.searchSortRow}>
-        <View style={styles.searchBox}>
-          <FifoIcon name="search" size={16} color="#94A3B8" />
+        <View
+          style={[
+            styles.searchBox,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <FifoIcon name="search" size={16} color={colors.textMuted} />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder="Search milk, chicken, spinach..."
-            placeholderTextColor="#94A3B8"
-            style={styles.searchInput}
+            placeholderTextColor={colors.textMuted}
+            style={[styles.searchInput, { color: colors.text }]}
           />
           {searchQuery.length > 0 && (
             <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-              <FifoIcon name="x-circle" size={15} color="#94A3B8" />
+              <FifoIcon name="x-circle" size={15} color={colors.textMuted} />
             </Pressable>
           )}
         </View>
@@ -350,12 +387,13 @@ export default function KitchenInventoryScreen() {
           onPress={openFilterSheet}
           style={({ pressed }) => [
             styles.sortPill,
+            { backgroundColor: colors.card, borderColor: colors.border },
             pressed && { opacity: 0.75 },
           ]}
           accessibilityLabel="Open sort and filter options"
         >
-          <FifoIcon name="sliders" size={14} color="#334155" />
-          <Text style={styles.sortPillText}>
+          <FifoIcon name="sliders" size={14} color={colors.textSecondary} />
+          <Text style={[styles.sortPillText, { color: colors.textSecondary }]}>
             Filter {sortOrder === 'asc' ? '↑' : '↓'}
           </Text>
         </Pressable>
@@ -376,13 +414,20 @@ export default function KitchenInventoryScreen() {
                 onPress={() => setSelectedCategory(cat)}
                 style={[
                   styles.categoryFilterChip,
-                  active && styles.categoryFilterChipActive,
+                  {
+                    backgroundColor: active ? colors.activePillBg : colors.card,
+                    borderColor: active ? colors.activePillBg : colors.border,
+                  },
                 ]}
               >
                 <Text
                   style={[
                     styles.categoryFilterText,
-                    active && styles.categoryFilterTextActive,
+                    {
+                      color: active
+                        ? colors.activePillText
+                        : colors.textSecondary,
+                    },
                   ]}
                 >
                   {cat}
@@ -399,12 +444,24 @@ export default function KitchenInventoryScreen() {
         contentContainerStyle={styles.feedScrollContent}
       >
         {filteredItems.length === 0 ? (
-          <View style={styles.emptyStateBox}>
-            <View style={styles.emptyIconCircle}>
-              <FifoIcon name="camera" size={26} color="#059669" />
+          <View
+            style={[
+              styles.emptyStateBox,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View
+              style={[
+                styles.emptyIconCircle,
+                { backgroundColor: colors.accentSoft },
+              ]}
+            >
+              <FifoIcon name="camera" size={26} color={colors.accent} />
             </View>
-            <Text style={styles.emptyTitle}>No items found</Text>
-            <Text style={styles.emptySubtitle}>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              No items found
+            </Text>
+            <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
               Scan an expiry date or barcode to add groceries in seconds.
             </Text>
             <Pressable
@@ -512,6 +569,7 @@ export default function KitchenInventoryScreen() {
             style={[
               styles.filterSheet,
               {
+                backgroundColor: colors.card,
                 paddingBottom: Math.max(insets.bottom, 16) + 8,
                 transform: [{ translateY: filterSheetY }],
               },
@@ -523,18 +581,27 @@ export default function KitchenInventoryScreen() {
             >
               <View style={styles.filterHandle} />
               <View style={styles.filterHeaderRow}>
-                <Text style={styles.filterSheetTitle}>Sort & Filter</Text>
+                <Text style={[styles.filterSheetTitle, { color: colors.text }]}>
+                  Sort & Filter
+                </Text>
                 <Pressable
                   onPress={closeFilterSheetAnimated}
-                  style={styles.filterCloseBtn}
+                  style={[
+                    styles.filterCloseBtn,
+                    { backgroundColor: colors.cardAlt },
+                  ]}
                   accessibilityLabel="Close filter options"
                 >
-                  <FifoIcon name="x" size={18} color="#334155" />
+                  <FifoIcon name="x" size={18} color={colors.textSecondary} />
                 </Pressable>
               </View>
             </View>
 
-            <Text style={styles.filterSectionLabel}>SORT BY</Text>
+            <Text
+              style={[styles.filterSectionLabel, { color: colors.textMuted }]}
+            >
+              SORT BY
+            </Text>
             <View style={styles.filterOptionsRow}>
               {(
                 [
@@ -550,13 +617,24 @@ export default function KitchenInventoryScreen() {
                     onPress={() => setSortBy(opt.id)}
                     style={[
                       styles.filterOptionBtn,
-                      active && styles.filterOptionBtnActive,
+                      {
+                        backgroundColor: active
+                          ? colors.activePillBg
+                          : colors.inputBg,
+                        borderColor: active
+                          ? colors.activePillBg
+                          : colors.borderStrong,
+                      },
                     ]}
                   >
                     <Text
                       style={[
                         styles.filterOptionText,
-                        active && styles.filterOptionTextActive,
+                        {
+                          color: active
+                            ? colors.activePillText
+                            : colors.textSecondary,
+                        },
                       ]}
                     >
                       {opt.label}
@@ -566,19 +644,37 @@ export default function KitchenInventoryScreen() {
               })}
             </View>
 
-            <Text style={styles.filterSectionLabel}>ORDER</Text>
+            <Text
+              style={[styles.filterSectionLabel, { color: colors.textMuted }]}
+            >
+              ORDER
+            </Text>
             <View style={styles.filterOptionsRow}>
               <Pressable
                 onPress={() => setSortOrder('asc')}
                 style={[
                   styles.filterOptionBtn,
-                  sortOrder === 'asc' && styles.filterOptionBtnActive,
+                  {
+                    backgroundColor:
+                      sortOrder === 'asc'
+                        ? colors.activePillBg
+                        : colors.inputBg,
+                    borderColor:
+                      sortOrder === 'asc'
+                        ? colors.activePillBg
+                        : colors.borderStrong,
+                  },
                 ]}
               >
                 <Text
                   style={[
                     styles.filterOptionText,
-                    sortOrder === 'asc' && styles.filterOptionTextActive,
+                    {
+                      color:
+                        sortOrder === 'asc'
+                          ? colors.activePillText
+                          : colors.textSecondary,
+                    },
                   ]}
                 >
                   ↑ Ascending
@@ -588,13 +684,27 @@ export default function KitchenInventoryScreen() {
                 onPress={() => setSortOrder('desc')}
                 style={[
                   styles.filterOptionBtn,
-                  sortOrder === 'desc' && styles.filterOptionBtnActive,
+                  {
+                    backgroundColor:
+                      sortOrder === 'desc'
+                        ? colors.activePillBg
+                        : colors.inputBg,
+                    borderColor:
+                      sortOrder === 'desc'
+                        ? colors.activePillBg
+                        : colors.borderStrong,
+                  },
                 ]}
               >
                 <Text
                   style={[
                     styles.filterOptionText,
-                    sortOrder === 'desc' && styles.filterOptionTextActive,
+                    {
+                      color:
+                        sortOrder === 'desc'
+                          ? colors.activePillText
+                          : colors.textSecondary,
+                    },
                   ]}
                 >
                   ↓ Descending
@@ -630,6 +740,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 6,
     paddingBottom: 12,
+  },
+  headerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  accountAvatarBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
   },
   brandRow: {
     flexDirection: 'row',

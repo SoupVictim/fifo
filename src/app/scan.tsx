@@ -31,6 +31,7 @@ import { recognizeExpiryFromImage } from '../utils/ocrService';
 import { lookupBarcodeOpenFoodFacts } from '../utils/openFoodFacts';
 import { DayExpiryCircle } from '../components/DayExpiryCircle';
 import { FoodThumbnail } from '../components/FoodThumbnail';
+import { useFifoTheme } from '../utils/theme';
 
 const ZOOM_PRESETS = [
   { label: '1x', value: 0 },
@@ -40,6 +41,7 @@ const ZOOM_PRESETS = [
 
 export default function ScanScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useFifoTheme();
   const { height: windowHeight } = useWindowDimensions();
   const { settings, addItem } = useFifo();
   const [permission, requestPermission] = useCameraPermissions();
@@ -362,7 +364,12 @@ export default function ScanScreen() {
   const cameraContainerHeight = Math.max(460, Math.round(windowHeight * 0.56));
 
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, 10) }]}>
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: colors.bg, paddingTop: Math.max(insets.top, 10) },
+      ]}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -370,36 +377,46 @@ export default function ScanScreen() {
       >
         {/* Top Bar */}
         <View style={styles.topHeader}>
-          <Text style={styles.title}>
+          <Text style={[styles.title, { color: colors.text }]}>
             {currentStep === 1 ? 'Scan Food Item' : 'Confirm & Save'}
           </Text>
           <Pressable
             onPress={() => router.back()}
-            style={styles.closeBtn}
+            style={[
+              styles.closeBtn,
+              { backgroundColor: colors.card, borderColor: colors.borderStrong },
+            ]}
             accessibilityLabel="Close scanner"
           >
-            <FifoIcon name="x" size={20} color="#1E293B" />
+            <FifoIcon name="x" size={20} color={colors.text} />
           </Pressable>
         </View>
 
         {/* 2-Step Progress Indicator */}
-        <View style={styles.stepperBar}>
+        <View
+          style={[
+            styles.stepperBar,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
           <Pressable
             onPress={() => setCurrentStep(1)}
             style={[
               styles.stepTab,
-              currentStep === 1 && styles.stepTabActive,
+              currentStep === 1 && { backgroundColor: colors.accentSoft },
             ]}
           >
             <View
               style={[
                 styles.stepBadge,
-                currentStep === 1 && styles.stepBadgeActive,
+                { backgroundColor: colors.cardAlt },
+                currentStep === 1 && { backgroundColor: colors.accent },
               ]}
             >
               <Text
                 style={[
                   styles.stepBadgeText,
+                  { color: colors.textMuted },
                   currentStep === 1 && styles.stepBadgeTextActive,
                 ]}
               >
@@ -409,31 +426,39 @@ export default function ScanScreen() {
             <Text
               style={[
                 styles.stepTabLabel,
-                currentStep === 1 && styles.stepTabLabelActive,
+                { color: colors.textMuted },
+                currentStep === 1 && {
+                  color: colors.accentText,
+                  fontWeight: '800',
+                },
               ]}
             >
               Scan Label
             </Text>
           </Pressable>
 
-          <View style={styles.stepConnector} />
+          <View
+            style={[styles.stepConnector, { backgroundColor: colors.border }]}
+          />
 
           <Pressable
             onPress={() => setCurrentStep(2)}
             style={[
               styles.stepTab,
-              currentStep === 2 && styles.stepTabActive,
+              currentStep === 2 && { backgroundColor: colors.accentSoft },
             ]}
           >
             <View
               style={[
                 styles.stepBadge,
-                currentStep === 2 && styles.stepBadgeActive,
+                { backgroundColor: colors.cardAlt },
+                currentStep === 2 && { backgroundColor: colors.accent },
               ]}
             >
               <Text
                 style={[
                   styles.stepBadgeText,
+                  { color: colors.textMuted },
                   currentStep === 2 && styles.stepBadgeTextActive,
                 ]}
               >
@@ -443,7 +468,11 @@ export default function ScanScreen() {
             <Text
               style={[
                 styles.stepTabLabel,
-                currentStep === 2 && styles.stepTabLabelActive,
+                { color: colors.textMuted },
+                currentStep === 2 && {
+                  color: colors.accentText,
+                  fontWeight: '800',
+                },
               ]}
             >
               Confirm & Save
@@ -686,10 +715,14 @@ export default function ScanScreen() {
               onPress={() => setCurrentStep(2)}
               style={({ pressed }) => [
                 styles.skipStepBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.borderStrong,
+                },
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={styles.skipStepBtnText}>
+              <Text style={[styles.skipStepBtnText, { color: colors.text }]}>
                 Skip / Enter Manually →
               </Text>
             </Pressable>
@@ -700,14 +733,26 @@ export default function ScanScreen() {
             <View
               style={[
                 styles.stepCard,
-                dateWasScanned && styles.stepCardCompleted,
+                {
+                  backgroundColor: dateWasScanned
+                    ? colors.completedCardBg
+                    : colors.card,
+                  borderColor: dateWasScanned
+                    ? colors.completedCardBorder
+                    : colors.borderStrong,
+                },
+                dateWasScanned && { borderWidth: 2 },
               ]}
             >
               <View style={styles.stepHeaderRow}>
                 <Text
                   style={[
                     styles.sectionHeaderLabel,
-                    dateWasScanned && styles.sectionHeaderLabelCompleted,
+                    {
+                      color: dateWasScanned
+                        ? colors.completedText
+                        : colors.textSecondary,
+                    },
                   ]}
                 >
                   EXPIRY / BEST BEFORE DATE
@@ -723,21 +768,37 @@ export default function ScanScreen() {
                     />
                   </View>
                 ) : (
-                  <View style={styles.pendingStepPill}>
-                    <Text style={styles.pendingStepText}>Adjust date</Text>
+                  <View
+                    style={[
+                      styles.pendingStepPill,
+                      { backgroundColor: colors.cardAlt },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.pendingStepText,
+                        { color: colors.textMuted },
+                      ]}
+                    >
+                      Adjust date
+                    </Text>
                   </View>
                 )}
               </View>
 
               <View style={styles.expiryMainRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.expiryDateBig}>
+                  <Text style={[styles.expiryDateBig, { color: colors.text }]}>
                     {formatReadableDate(expiryDate)}
                   </Text>
                   <Text
                     style={[
                       styles.expiryDaysSubtitle,
-                      dateWasScanned && { color: '#047857' },
+                      {
+                        color: dateWasScanned
+                          ? colors.completedText
+                          : colors.accent,
+                      },
                     ]}
                   >
                     {daysRemaining === 0
@@ -771,11 +832,18 @@ export default function ScanScreen() {
                     onPress={() => adjustExpiryByDays(step.delta)}
                     style={({ pressed }) => [
                       styles.dayStepPill,
-                      dateWasScanned && styles.dayStepPillOnGreen,
+                      {
+                        backgroundColor: colors.cardAlt,
+                        borderColor: dateWasScanned
+                          ? colors.completedCardBorder
+                          : colors.borderStrong,
+                      },
                       pressed && styles.pressed,
                     ]}
                   >
-                    <Text style={styles.dayStepText}>{step.label}</Text>
+                    <Text style={[styles.dayStepText, { color: colors.text }]}>
+                      {step.label}
+                    </Text>
                   </Pressable>
                 ))}
               </View>
@@ -785,7 +853,15 @@ export default function ScanScreen() {
             <View
               style={[
                 styles.stepCard,
-                nameSectionComplete && styles.stepCardCompleted,
+                {
+                  backgroundColor: nameSectionComplete
+                    ? colors.completedCardBg
+                    : colors.card,
+                  borderColor: nameSectionComplete
+                    ? colors.completedCardBorder
+                    : colors.borderStrong,
+                },
+                nameSectionComplete && { borderWidth: 2 },
               ]}
             >
               <View style={styles.stepHeaderRow}>
@@ -793,12 +869,20 @@ export default function ScanScreen() {
                   <FifoIcon
                     name="barcode"
                     size={16}
-                    color={nameSectionComplete ? '#065F46' : '#334155'}
+                    color={
+                      nameSectionComplete
+                        ? colors.completedText
+                        : colors.textSecondary
+                    }
                   />
                   <Text
                     style={[
                       styles.sectionHeaderLabel,
-                      nameSectionComplete && styles.sectionHeaderLabelCompleted,
+                      {
+                        color: nameSectionComplete
+                          ? colors.completedText
+                          : colors.textSecondary,
+                      },
                     ]}
                   >
                     FOOD ITEM NAME
@@ -815,9 +899,25 @@ export default function ScanScreen() {
                     />
                   </View>
                 ) : (
-                  <View style={styles.pendingStepPill}>
-                    <FifoIcon name="barcode" size={13} color="#475569" />
-                    <Text style={styles.pendingStepText}>Type item name</Text>
+                  <View
+                    style={[
+                      styles.pendingStepPill,
+                      { backgroundColor: colors.cardAlt },
+                    ]}
+                  >
+                    <FifoIcon
+                      name="barcode"
+                      size={13}
+                      color={colors.textMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.pendingStepText,
+                        { color: colors.textMuted },
+                      ]}
+                    >
+                      Type item name
+                    </Text>
                   </View>
                 )}
               </View>
@@ -841,15 +941,20 @@ export default function ScanScreen() {
                   <View
                     style={[
                       styles.nameInputWrap,
-                      nameSectionComplete && styles.nameInputWrapOnGreen,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: nameSectionComplete
+                          ? colors.completedCardBorder
+                          : colors.borderStrong,
+                      },
                     ]}
                   >
                     <TextInput
                       value={itemName}
                       onChangeText={setItemName}
                       placeholder="e.g. Milk, Chicken Breast..."
-                      placeholderTextColor="#94A3B8"
-                      style={styles.nameInput}
+                      placeholderTextColor={colors.textMuted}
+                      style={[styles.nameInput, { color: colors.text }]}
                     />
                     <Pressable
                       onPress={openBarcodeModal}
@@ -866,7 +971,11 @@ export default function ScanScreen() {
                   <Text
                     style={[
                       styles.thumbSubHint,
-                      nameSectionComplete && { color: '#065F46' },
+                      {
+                        color: nameSectionComplete
+                          ? colors.completedText
+                          : colors.textMuted,
+                      },
                     ]}
                   >
                     {photoUri
@@ -882,7 +991,11 @@ export default function ScanScreen() {
                   <Text
                     style={[
                       styles.sectionHeaderLabel,
-                      nameSectionComplete && styles.sectionHeaderLabelCompleted,
+                      {
+                        color: nameSectionComplete
+                          ? colors.completedText
+                          : colors.textSecondary,
+                      },
                     ]}
                   >
                     QUANTITY
@@ -890,8 +1003,13 @@ export default function ScanScreen() {
                   <Text
                     style={[
                       styles.thumbSubHint,
-                      { marginTop: 2, marginLeft: 0 },
-                      nameSectionComplete && { color: '#065F46' },
+                      {
+                        marginTop: 2,
+                        marginLeft: 0,
+                        color: nameSectionComplete
+                          ? colors.completedText
+                          : colors.textMuted,
+                      },
                     ]}
                   >
                     {quantity > 1
@@ -905,31 +1023,66 @@ export default function ScanScreen() {
                     onPress={() => setQuantity((q) => Math.max(1, q - 1))}
                     style={({ pressed }) => [
                       styles.qtyStepBtn,
-                      nameSectionComplete && styles.dayStepPillOnGreen,
+                      {
+                        backgroundColor: colors.cardAlt,
+                        borderColor: nameSectionComplete
+                          ? colors.completedCardBorder
+                          : colors.borderStrong,
+                      },
                       pressed && styles.pressed,
                     ]}
                   >
-                    <Text style={styles.qtyStepBtnText}>−</Text>
+                    <Text
+                      style={[styles.qtyStepBtnText, { color: colors.text }]}
+                    >
+                      −
+                    </Text>
                   </Pressable>
-                  <Text style={styles.qtyValueText}>{quantity}</Text>
+                  <Text style={[styles.qtyValueText, { color: colors.text }]}>
+                    {quantity}
+                  </Text>
                   <Pressable
                     onPress={() => setQuantity((q) => q + 1)}
                     style={({ pressed }) => [
                       styles.qtyStepBtn,
-                      nameSectionComplete && styles.dayStepPillOnGreen,
+                      {
+                        backgroundColor: colors.cardAlt,
+                        borderColor: nameSectionComplete
+                          ? colors.completedCardBorder
+                          : colors.borderStrong,
+                      },
                       pressed && styles.pressed,
                     ]}
                   >
-                    <Text style={styles.qtyStepBtnText}>+</Text>
+                    <Text
+                      style={[styles.qtyStepBtnText, { color: colors.text }]}
+                    >
+                      +
+                    </Text>
                   </Pressable>
                 </View>
               </View>
             </View>
 
             {/* Category, Alert Lead Time & Navigation/Save Buttons */}
-            <View style={styles.stepCard}>
+            <View
+              style={[
+                styles.stepCard,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.borderStrong,
+                },
+              ]}
+            >
               <View>
-                <Text style={styles.sectionHeaderLabel}>STORAGE CATEGORY</Text>
+                <Text
+                  style={[
+                    styles.sectionHeaderLabel,
+                    { color: colors.textSecondary },
+                  ]}
+                >
+                  STORAGE CATEGORY
+                </Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -941,13 +1094,27 @@ export default function ScanScreen() {
                       <Pressable
                         key={cat.id}
                         onPress={() => setCategory(cat.id)}
-                        style={[styles.catPill, active && styles.catPillActive]}
+                        style={[
+                          styles.catPill,
+                          {
+                            backgroundColor: active
+                              ? colors.activePillBg
+                              : colors.inputBg,
+                            borderColor: active
+                              ? colors.activePillBg
+                              : colors.borderStrong,
+                          },
+                        ]}
                       >
                         <Text style={styles.catEmoji}>{cat.emoji}</Text>
                         <Text
                           style={[
                             styles.catPillText,
-                            active && styles.catPillTextActive,
+                            {
+                              color: active
+                                ? colors.activePillText
+                                : colors.textSecondary,
+                            },
                           ]}
                         >
                           {cat.label}
@@ -958,10 +1125,17 @@ export default function ScanScreen() {
                 </ScrollView>
               </View>
 
-              <View style={styles.divider} />
+              <View
+                style={[styles.divider, { backgroundColor: colors.divider }]}
+              />
 
               <View style={styles.reminderSection}>
-                <Text style={styles.sectionHeaderLabel}>
+                <Text
+                  style={[
+                    styles.sectionHeaderLabel,
+                    { color: colors.textSecondary },
+                  ]}
+                >
                   NOTIFY ME BEFORE EXPIRY
                 </Text>
                 <View style={styles.leadRow}>
@@ -971,12 +1145,26 @@ export default function ScanScreen() {
                       <Pressable
                         key={d}
                         onPress={() => setReminderDays(d)}
-                        style={[styles.leadBtn, active && styles.leadBtnActive]}
+                        style={[
+                          styles.leadBtn,
+                          {
+                            backgroundColor: active
+                              ? colors.activePillBg
+                              : colors.inputBg,
+                            borderColor: active
+                              ? colors.activePillBg
+                              : colors.borderStrong,
+                          },
+                        ]}
                       >
                         <Text
                           style={[
                             styles.leadBtnText,
-                            active && styles.leadBtnTextActive,
+                            {
+                              color: active
+                                ? colors.activePillText
+                                : colors.textSecondary,
+                            },
                           ]}
                         >
                           {d} {d === 1 ? 'Day Before' : 'Days Before'}
@@ -992,10 +1180,21 @@ export default function ScanScreen() {
                   onPress={() => setCurrentStep(1)}
                   style={({ pressed }) => [
                     styles.backStepBtn,
+                    {
+                      backgroundColor: colors.cardAlt,
+                      borderColor: colors.borderStrong,
+                    },
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={styles.backStepBtnText}>← Scan</Text>
+                  <Text
+                    style={[
+                      styles.backStepBtnText,
+                      { color: colors.textSecondary },
+                    ]}
+                  >
+                    ← Scan
+                  </Text>
                 </Pressable>
 
                 <Pressable
@@ -1031,20 +1230,31 @@ export default function ScanScreen() {
           <Animated.View
             style={[
               styles.barcodeModalCard,
-              { transform: [{ scale: barcodeModalScale }] },
+              {
+                backgroundColor: colors.card,
+                transform: [{ scale: barcodeModalScale }],
+              },
             ]}
           >
             <View style={styles.barcodeModalHeader}>
               <View style={styles.labelWithIconRow}>
-                <FifoIcon name="barcode" size={20} color="#059669" />
-                <Text style={styles.barcodeModalTitle}>Scan Barcode</Text>
+                <FifoIcon name="barcode" size={20} color={colors.accent} />
+                <Text style={[styles.barcodeModalTitle, { color: colors.text }]}>
+                  Scan Barcode
+                </Text>
               </View>
               <Pressable
                 onPress={closeBarcodeModal}
-                style={styles.closeBtn}
+                style={[
+                  styles.closeBtn,
+                  {
+                    backgroundColor: colors.cardAlt,
+                    borderColor: colors.borderStrong,
+                  },
+                ]}
                 accessibilityLabel="Close barcode scanner"
               >
-                <FifoIcon name="x" size={18} color="#1E293B" />
+                <FifoIcon name="x" size={18} color={colors.text} />
               </Pressable>
             </View>
 
@@ -1097,9 +1307,19 @@ export default function ScanScreen() {
 
             <Pressable
               onPress={closeBarcodeModal}
-              style={styles.barcodeModalCancelBtn}
+              style={[
+                styles.barcodeModalCancelBtn,
+                { backgroundColor: colors.cardAlt },
+              ]}
             >
-              <Text style={styles.barcodeModalCancelText}>Cancel</Text>
+              <Text
+                style={[
+                  styles.barcodeModalCancelText,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                Cancel
+              </Text>
             </Pressable>
           </Animated.View>
         </Animated.View>

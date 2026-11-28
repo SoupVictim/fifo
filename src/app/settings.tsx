@@ -6,15 +6,18 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import { router } from 'expo-router';
 import { FifoIcon } from '../components/FifoIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useFifo } from '../store/FifoContext';
-import { ReminderLeadDays } from '../types/fifo';
+import { ReminderLeadDays, ThemeMode } from '../types/fifo';
 import { getDaysRemaining } from '../utils/dateParser';
 import { sendTestExpiryNotification } from '../utils/notifications';
+import { useFifoTheme } from '../utils/theme';
 
 const DIGEST_HOUR_OPTIONS = [
   { label: '08:00 AM', hour: 8 },
@@ -24,6 +27,7 @@ const DIGEST_HOUR_OPTIONS = [
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useFifoTheme();
   const {
     items,
     settings,
@@ -33,6 +37,9 @@ export default function SettingsScreen() {
     resetDemoData,
   } = useFifo();
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [accountDraft, setAccountDraft] = useState(
+    settings.accountName || 'My Household'
+  );
 
   const showFeedback = (msg: string) => {
     if (Platform.OS !== 'web') {
@@ -63,32 +70,184 @@ export default function SettingsScreen() {
   };
 
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, 14) }]}>
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: colors.bg, paddingTop: Math.max(insets.top, 10) },
+      ]}
+    >
+      {/* Top Bar with Back to Kitchen */}
+      <View style={styles.topNav}>
+        <Pressable
+          onPress={() => router.back()}
+          style={({ pressed }) => [
+            styles.backBtn,
+            { backgroundColor: colors.card, borderColor: colors.borderStrong },
+            pressed && { opacity: 0.8 },
+          ]}
+          accessibilityLabel="Back to Kitchen"
+        >
+          <FifoIcon name="chevron-left" size={20} color={colors.text} />
+          <Text style={[styles.backBtnText, { color: colors.text }]}>
+            Kitchen
+          </Text>
+        </Pressable>
+        <Text style={[styles.navTitle, { color: colors.text }]}>
+          Account & Settings
+        </Text>
+        <View style={{ width: 82 }} />
+      </View>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 24) + 20 },
+        ]}
+        keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.header}>
-          <Text style={styles.kicker}>REMINDERS & PREFERENCES</Text>
-          <Text style={styles.title}>Alerts & Settings</Text>
-        </View>
-
         {statusFeedback ? (
-          <View style={styles.feedbackBanner}>
-            <FifoIcon name="check-circle" size={16} color="#059669" />
-            <Text style={styles.feedbackText}>{statusFeedback}</Text>
+          <View
+            style={[
+              styles.feedbackBanner,
+              {
+                backgroundColor: colors.accentSoft,
+                borderColor: colors.accent,
+              },
+            ]}
+          >
+            <FifoIcon name="check-circle" size={16} color={colors.accent} />
+            <Text style={[styles.feedbackText, { color: colors.accentText }]}>
+              {statusFeedback}
+            </Text>
           </View>
         ) : null}
 
+        {/* Account / Household Card */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.accountHeroRow}>
+            <View
+              style={[
+                styles.avatarCircle,
+                { backgroundColor: colors.accentSoft },
+              ]}
+            >
+              <FifoIcon name="user" size={24} color={colors.accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.kicker, { color: colors.accent }]}>
+                ACCOUNT / HOUSEHOLD
+              </Text>
+              <TextInput
+                value={accountDraft}
+                onChangeText={setAccountDraft}
+                onEndEditing={() => {
+                  const trimmed = accountDraft.trim() || 'My Household';
+                  setAccountDraft(trimmed);
+                  updateSettings({ accountName: trimmed });
+                  showFeedback(`Household updated to "${trimmed}"`);
+                }}
+                placeholder="My Household"
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.accountInput,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.borderStrong,
+                  },
+                ]}
+              />
+              <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
+                {items.length} {items.length === 1 ? 'item' : 'items'} tracked
+                locally on this device
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Appearance / Theme Card */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.cardSectionTitle, { color: colors.text }]}>
+            Appearance
+          </Text>
+          <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
+            Choose Light, Dark, or follow your phone's System theme
+          </Text>
+          <View style={[styles.segmentedRow, { marginTop: 10 }]}>
+            {(
+              [
+                { id: 'light', label: 'Light' },
+                { id: 'dark', label: 'Dark' },
+                { id: 'system', label: 'System' },
+              ] as { id: ThemeMode; label: string }[]
+            ).map((opt) => {
+              const active = (settings.themeMode ?? 'light') === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  onPress={() => {
+                    updateSettings({ themeMode: opt.id });
+                    showFeedback(`Theme set to ${opt.label}`);
+                  }}
+                  style={[
+                    styles.segmentBtn,
+                    {
+                      backgroundColor: active
+                        ? colors.activePillBg
+                        : colors.inputBg,
+                      borderColor: active
+                        ? colors.activePillBg
+                        : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      {
+                        color: active
+                          ? colors.activePillText
+                          : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         {/* Expiry Notification Settings Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardSectionTitle}>Expiry Reminders</Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.cardSectionTitle, { color: colors.accent }]}>
+            Expiry Alerts
+          </Text>
 
           {/* Default Lead Time (1, 2, 3 days before) */}
           <View style={styles.settingBlock}>
             <View style={styles.settingLabelCol}>
-              <Text style={styles.settingTitle}>Default Reminder Notice</Text>
-              <Text style={styles.settingDesc}>
+              <Text style={[styles.settingTitle, { color: colors.text }]}>
+                Default Reminder Notice
+              </Text>
+              <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
                 Automatically pre-selected when scanning new items
               </Text>
             </View>
@@ -104,13 +263,24 @@ export default function SettingsScreen() {
                     }}
                     style={[
                       styles.segmentBtn,
-                      active && styles.segmentBtnActive,
+                      {
+                        backgroundColor: active
+                          ? colors.activePillBg
+                          : colors.inputBg,
+                        borderColor: active
+                          ? colors.activePillBg
+                          : colors.border,
+                      },
                     ]}
                   >
                     <Text
                       style={[
                         styles.segmentText,
-                        active && styles.segmentTextActive,
+                        {
+                          color: active
+                            ? colors.activePillText
+                            : colors.textSecondary,
+                        },
                       ]}
                     >
                       {d} {d === 1 ? 'Day' : 'Days'}
@@ -121,14 +291,16 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          <View style={styles.divider} />
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
           {/* Daily Digest Notification Time */}
           <View style={styles.settingBlock}>
             <View style={styles.settingRowInline}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.settingTitle}>Daily Summary Digest</Text>
-                <Text style={styles.settingDesc}>
+                <Text style={[styles.settingTitle, { color: colors.text }]}>
+                  Daily Summary Digest
+                </Text>
+                <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
                   Batch expiring items into a single daily reminder
                 </Text>
               </View>
@@ -137,8 +309,8 @@ export default function SettingsScreen() {
                 onValueChange={(val) =>
                   updateSettings({ dailyDigestEnabled: val })
                 }
-                trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                thumbColor={settings.dailyDigestEnabled ? '#059669' : '#F8FAFC'}
+                trackColor={{ false: colors.borderStrong, true: '#A7F3D0' }}
+                thumbColor={settings.dailyDigestEnabled ? colors.accent : '#F8FAFC'}
               />
             </View>
 
@@ -155,13 +327,24 @@ export default function SettingsScreen() {
                       }}
                       style={[
                         styles.segmentBtn,
-                        active && styles.segmentBtnActive,
+                        {
+                          backgroundColor: active
+                            ? colors.activePillBg
+                            : colors.inputBg,
+                          borderColor: active
+                            ? colors.activePillBg
+                            : colors.border,
+                        },
                       ]}
                     >
                       <Text
                         style={[
                           styles.segmentText,
-                          active && styles.segmentTextActive,
+                          {
+                            color: active
+                              ? colors.activePillText
+                              : colors.textSecondary,
+                          },
                         ]}
                       >
                         {opt.label}
@@ -173,29 +356,41 @@ export default function SettingsScreen() {
             )}
           </View>
 
-          <View style={styles.divider} />
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
           {/* Test Notification Action */}
           <Pressable
             onPress={handleTestNotification}
             style={({ pressed }) => [
               styles.testNotifBtn,
+              { backgroundColor: colors.accentSoft, borderColor: colors.accent },
               pressed && { opacity: 0.8 },
             ]}
           >
-            <FifoIcon name="bell" size={16} color="#059669" />
-            <Text style={styles.testNotifText}>Send Test Expiry Alert Now</Text>
+            <FifoIcon name="bell" size={16} color={colors.accent} />
+            <Text style={[styles.testNotifText, { color: colors.accentText }]}>
+              Send Test Expiry Alert Now
+            </Text>
           </Pressable>
         </View>
 
         {/* Smart Kitchen Rules & Layout Preferences */}
-        <View style={styles.card}>
-          <Text style={styles.cardSectionTitle}>Smart Rules & Display</Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.cardSectionTitle, { color: colors.accent }]}>
+            Smart Rules & Display
+          </Text>
 
           {/* Opened Cap Rule */}
           <View style={styles.settingBlock}>
-            <Text style={styles.settingTitle}>"Mark as Opened" Shelf-Life</Text>
-            <Text style={styles.settingDesc}>
+            <Text style={[styles.settingTitle, { color: colors.text }]}>
+              "Mark as Opened" Shelf-Life
+            </Text>
+            <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
               When you mark milk, sauces, or packs as opened, cap remaining days to:
             </Text>
             <View style={styles.segmentedRow}>
@@ -210,13 +405,24 @@ export default function SettingsScreen() {
                     }}
                     style={[
                       styles.segmentBtn,
-                      active && styles.segmentBtnActive,
+                      {
+                        backgroundColor: active
+                          ? colors.activePillBg
+                          : colors.inputBg,
+                        borderColor: active
+                          ? colors.activePillBg
+                          : colors.border,
+                      },
                     ]}
                   >
                     <Text
                       style={[
                         styles.segmentText,
-                        active && styles.segmentTextActive,
+                        {
+                          color: active
+                            ? colors.activePillText
+                            : colors.textSecondary,
+                        },
                       ]}
                     >
                       {days} Days
@@ -227,28 +433,35 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          <View style={styles.divider} />
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
           {/* Default View Mode (Tiles vs List) */}
           <View style={styles.settingRowInline}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.settingTitle}>Kitchen Layout Mode</Text>
-              <Text style={styles.settingDesc}>
+              <Text style={[styles.settingTitle, { color: colors.text }]}>
+                Kitchen Layout Mode
+              </Text>
+              <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
                 Switch between 2-column Tiles and single-column List
               </Text>
             </View>
-            <View style={styles.miniToggleGroup}>
+            <View
+              style={[
+                styles.miniToggleGroup,
+                { backgroundColor: colors.cardAlt },
+              ]}
+            >
               <Pressable
                 onPress={() => setViewMode('tiles')}
                 style={[
                   styles.miniToggleBtn,
-                  viewMode === 'tiles' && styles.miniToggleBtnActive,
+                  viewMode === 'tiles' && { backgroundColor: colors.card },
                 ]}
               >
                 <Text
                   style={[
                     styles.miniToggleText,
-                    viewMode === 'tiles' && styles.miniToggleTextActive,
+                    { color: viewMode === 'tiles' ? colors.text : colors.textMuted },
                   ]}
                 >
                   Tiles
@@ -258,13 +471,13 @@ export default function SettingsScreen() {
                 onPress={() => setViewMode('list')}
                 style={[
                   styles.miniToggleBtn,
-                  viewMode === 'list' && styles.miniToggleBtnActive,
+                  viewMode === 'list' && { backgroundColor: colors.card },
                 ]}
               >
                 <Text
                   style={[
                     styles.miniToggleText,
-                    viewMode === 'list' && styles.miniToggleTextActive,
+                    { color: viewMode === 'list' ? colors.text : colors.textMuted },
                   ]}
                 >
                   List
@@ -273,13 +486,15 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          <View style={styles.divider} />
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
           {/* OpenFoodFacts Barcode Toggle */}
           <View style={styles.settingRowInline}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.settingTitle}>Barcode Auto-Lookup</Text>
-              <Text style={styles.settingDesc}>
+              <Text style={[styles.settingTitle, { color: colors.text }]}>
+                Barcode Auto-Lookup
+              </Text>
+              <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
                 Auto-fill product name, brand & category via OpenFoodFacts
               </Text>
             </View>
@@ -288,8 +503,8 @@ export default function SettingsScreen() {
               onValueChange={(val) =>
                 updateSettings({ autoBarcodeLookup: val })
               }
-              trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-              thumbColor={settings.autoBarcodeLookup ? '#059669' : '#F8FAFC'}
+              trackColor={{ false: colors.borderStrong, true: '#A7F3D0' }}
+              thumbColor={settings.autoBarcodeLookup ? colors.accent : '#F8FAFC'}
             />
           </View>
         </View>
@@ -302,11 +517,14 @@ export default function SettingsScreen() {
           }}
           style={({ pressed }) => [
             styles.resetBtn,
+            { backgroundColor: colors.card, borderColor: colors.border },
             pressed && { opacity: 0.75 },
           ]}
         >
-          <FifoIcon name="refresh-cw" size={14} color="#64748B" />
-          <Text style={styles.resetBtnText}>Restore Sample Kitchen Items</Text>
+          <FifoIcon name="refresh-cw" size={14} color={colors.textMuted} />
+          <Text style={[styles.resetBtnText, { color: colors.textMuted }]}>
+            Restore Sample Kitchen Items
+          </Text>
         </Pressable>
       </ScrollView>
     </View>
@@ -321,6 +539,52 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 18,
     paddingBottom: 120,
+  },
+  topNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  backBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  navTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  accountHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  avatarCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountInput: {
+    marginTop: 4,
+    marginBottom: 4,
+    fontSize: 17,
+    fontWeight: '800',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
   header: {
     paddingTop: 6,

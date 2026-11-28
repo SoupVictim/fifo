@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { UCircle, USvg } from './UniversalSvg';
 import { getExpiryCircleTheme } from '../utils/dateParser';
+import { useFifoTheme } from '../utils/theme';
 
 interface DayExpiryCircleProps {
   daysRemaining: number;
@@ -18,6 +19,7 @@ export function DayExpiryCircle({
   strokeWidth = 4,
   elevated = false,
 }: DayExpiryCircleProps) {
+  const { isDark, colors } = useFifoTheme();
   const theme = getExpiryCircleTheme(daysRemaining, isFrozen);
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -38,7 +40,11 @@ export function DayExpiryCircle({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: elevated ? '#FFFFFF' : theme.bgTint,
+          backgroundColor: elevated
+            ? colors.card
+            : isDark
+            ? colors.cardAlt
+            : theme.bgTint,
         },
         elevated && styles.elevatedShadow,
       ]}
@@ -48,7 +54,7 @@ export function DayExpiryCircle({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={theme.trackColor}
+          stroke={isDark ? colors.ringTrack : theme.trackColor}
           strokeWidth={strokeWidth}
           fill="none"
         />

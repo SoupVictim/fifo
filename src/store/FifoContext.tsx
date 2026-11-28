@@ -29,6 +29,8 @@ const DEFAULT_SETTINGS: FifoSettings = {
   openedCapDays: 3,
   autoBarcodeLookup: true,
   defaultViewMode: 'tiles',
+  themeMode: 'light',
+  accountName: 'My Household',
 };
 
 const DEFAULT_STATS: WasteStats = {

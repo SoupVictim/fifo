@@ -28,6 +28,7 @@ import {
   getDaysRemaining,
 } from '../../utils/dateParser';
 import { lookupBarcodeOpenFoodFacts } from '../../utils/openFoodFacts';
+import { useFifoTheme } from '../../utils/theme';
 
 function formatHistoryTimestamp(iso: string): string {
   const d = new Date(iso);
@@ -42,6 +43,7 @@ function formatHistoryTimestamp(iso: string): string {
 
 export default function ItemDetailScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useFifoTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     items,
@@ -326,19 +328,32 @@ export default function ItemDetailScreen() {
   };
 
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, 10) }]}>
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: colors.bg, paddingTop: Math.max(insets.top, 10) },
+      ]}
+    >
       {/* Top Bar */}
       <View style={styles.topHeader}>
         <Pressable
           onPress={() => router.back()}
-          style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.backBtn,
+            { backgroundColor: colors.card, borderColor: colors.borderStrong },
+            pressed && styles.pressed,
+          ]}
           accessibilityLabel="Go back"
         >
-          <FifoIcon name="chevron-left" size={20} color="#0F172A" />
-          <Text style={styles.backBtnText}>Kitchen</Text>
+          <FifoIcon name="chevron-left" size={20} color={colors.text} />
+          <Text style={[styles.backBtnText, { color: colors.text }]}>
+            Kitchen
+          </Text>
         </Pressable>
 
-        <Text style={styles.headerTitle}>Item Details</Text>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>
+          Item Details
+        </Text>
 
         <View style={{ width: 78 }} />
       </View>
@@ -352,7 +367,12 @@ export default function ItemDetailScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {/* Hero Card: Thumbnail + Name + Expiry Circle + Barcode/Photo Tools */}
-        <View style={styles.card}>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
           <View style={styles.heroRow}>
             <FoodThumbnail
               photoUri={photoUri}
@@ -360,16 +380,27 @@ export default function ItemDetailScreen() {
               variant="large"
             />
             <View style={{ flex: 1 }}>
-              <Text style={styles.sectionLabel}>FOOD ITEM NAME</Text>
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                FOOD ITEM NAME
+              </Text>
               <TextInput
                 value={name}
                 onChangeText={setName}
                 placeholder="Item name"
-                placeholderTextColor="#94A3B8"
-                style={styles.nameInput}
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.nameInput,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.borderStrong,
+                  },
+                ]}
               />
               {brand ? (
-                <Text style={styles.brandText}>{brand}</Text>
+                <Text style={[styles.brandText, { color: colors.textMuted }]}>
+                  {brand}
+                </Text>
               ) : null}
             </View>
             <DayExpiryCircle
@@ -386,22 +417,36 @@ export default function ItemDetailScreen() {
               onPress={openBarcodeModal}
               style={({ pressed }) => [
                 styles.mediaActionBtn,
+                {
+                  backgroundColor: colors.accentSoft,
+                  borderColor: colors.accent,
+                },
                 pressed && styles.pressed,
               ]}
             >
-              <FifoIcon name="barcode" size={16} color="#059669" />
-              <Text style={styles.mediaActionText}>Rescan Barcode</Text>
+              <FifoIcon name="barcode" size={16} color={colors.accent} />
+              <Text
+                style={[styles.mediaActionText, { color: colors.accentText }]}
+              >
+                Rescan Barcode
+              </Text>
             </Pressable>
 
             <Pressable
               onPress={openPhotoModal}
               style={({ pressed }) => [
                 styles.mediaActionBtn,
+                {
+                  backgroundColor: colors.accentSoft,
+                  borderColor: colors.accent,
+                },
                 pressed && styles.pressed,
               ]}
             >
-              <FifoIcon name="camera" size={16} color="#059669" />
-              <Text style={styles.mediaActionText}>
+              <FifoIcon name="camera" size={16} color={colors.accent} />
+              <Text
+                style={[styles.mediaActionText, { color: colors.accentText }]}
+              >
                 {photoUri ? 'Update Photo' : 'Add Photo'}
               </Text>
             </Pressable>
@@ -411,20 +456,26 @@ export default function ItemDetailScreen() {
                 onPress={() => setPhotoUri(undefined)}
                 style={({ pressed }) => [
                   styles.mediaClearBtn,
+                  {
+                    backgroundColor: colors.cardAlt,
+                    borderColor: colors.borderStrong,
+                  },
                   pressed && styles.pressed,
                 ]}
                 accessibilityLabel="Remove photo"
               >
-                <FifoIcon name="x" size={15} color="#64748B" />
+                <FifoIcon name="x" size={15} color={colors.textMuted} />
               </Pressable>
             )}
           </View>
 
           {/* Quantity Stepper */}
-          <View style={styles.qtyRow}>
+          <View style={[styles.qtyRow, { borderTopColor: colors.divider }]}>
             <View>
-              <Text style={styles.sectionLabel}>QUANTITY</Text>
-              <Text style={styles.qtyHint}>
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                QUANTITY
+              </Text>
+              <Text style={[styles.qtyHint, { color: colors.textMuted }]}>
                 {quantity > 1
                   ? `${quantity} items in this pack`
                   : 'Single item'}
@@ -435,32 +486,53 @@ export default function ItemDetailScreen() {
                 onPress={() => setQuantity((q) => Math.max(1, q - 1))}
                 style={({ pressed }) => [
                   styles.qtyStepBtn,
+                  {
+                    backgroundColor: colors.cardAlt,
+                    borderColor: colors.borderStrong,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.qtyStepBtnText}>−</Text>
+                <Text style={[styles.qtyStepBtnText, { color: colors.text }]}>
+                  −
+                </Text>
               </Pressable>
-              <Text style={styles.qtyValueText}>{quantity}</Text>
+              <Text style={[styles.qtyValueText, { color: colors.text }]}>
+                {quantity}
+              </Text>
               <Pressable
                 onPress={() => setQuantity((q) => q + 1)}
                 style={({ pressed }) => [
                   styles.qtyStepBtn,
+                  {
+                    backgroundColor: colors.cardAlt,
+                    borderColor: colors.borderStrong,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.qtyStepBtnText}>+</Text>
+                <Text style={[styles.qtyStepBtnText, { color: colors.text }]}>
+                  +
+                </Text>
               </Pressable>
             </View>
           </View>
         </View>
 
         {/* Expiry Date Card */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>EXPIRY / BEST BEFORE DATE</Text>
-          <Text style={styles.expiryDateBig}>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+            EXPIRY / BEST BEFORE DATE
+          </Text>
+          <Text style={[styles.expiryDateBig, { color: colors.text }]}>
             {formatReadableDate(expiryDate)}
           </Text>
-          <Text style={styles.expirySub}>
+          <Text style={[styles.expirySub, { color: colors.accent }]}>
             {daysRemaining === 0
               ? 'Expires Today!'
               : daysRemaining < 0
@@ -483,18 +555,31 @@ export default function ItemDetailScreen() {
                 onPress={() => adjustExpiryByDays(step.delta)}
                 style={({ pressed }) => [
                   styles.dayStepPill,
+                  {
+                    backgroundColor: colors.cardAlt,
+                    borderColor: colors.borderStrong,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.dayStepText}>{step.label}</Text>
+                <Text style={[styles.dayStepText, { color: colors.text }]}>
+                  {step.label}
+                </Text>
               </Pressable>
             ))}
           </View>
         </View>
 
         {/* Category & Reminder Card */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>STORAGE CATEGORY</Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+            STORAGE CATEGORY
+          </Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -506,13 +591,27 @@ export default function ItemDetailScreen() {
                 <Pressable
                   key={cat.id}
                   onPress={() => setCategory(cat.id)}
-                  style={[styles.catPill, active && styles.catPillActive]}
+                  style={[
+                    styles.catPill,
+                    {
+                      backgroundColor: active
+                        ? colors.activePillBg
+                        : colors.inputBg,
+                      borderColor: active
+                        ? colors.activePillBg
+                        : colors.borderStrong,
+                    },
+                  ]}
                 >
                   <Text style={styles.catEmoji}>{cat.emoji}</Text>
                   <Text
                     style={[
                       styles.catPillText,
-                      active && styles.catPillTextActive,
+                      {
+                        color: active
+                          ? colors.activePillText
+                          : colors.textSecondary,
+                      },
                     ]}
                   >
                     {cat.label}
@@ -522,9 +621,11 @@ export default function ItemDetailScreen() {
             })}
           </ScrollView>
 
-          <View style={styles.divider} />
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
-          <Text style={styles.sectionLabel}>NOTIFY ME BEFORE EXPIRY</Text>
+          <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+            NOTIFY ME BEFORE EXPIRY
+          </Text>
           <View style={styles.leadRow}>
             {([1, 2, 3] as ReminderLeadDays[]).map((d) => {
               const active = reminderDays === d;
@@ -532,12 +633,26 @@ export default function ItemDetailScreen() {
                 <Pressable
                   key={d}
                   onPress={() => setReminderDays(d)}
-                  style={[styles.leadBtn, active && styles.leadBtnActive]}
+                  style={[
+                    styles.leadBtn,
+                    {
+                      backgroundColor: active
+                        ? colors.activePillBg
+                        : colors.inputBg,
+                      borderColor: active
+                        ? colors.activePillBg
+                        : colors.borderStrong,
+                    },
+                  ]}
                 >
                   <Text
                     style={[
                       styles.leadBtnText,
-                      active && styles.leadBtnTextActive,
+                      {
+                        color: active
+                          ? colors.activePillText
+                          : colors.textSecondary,
+                      },
                     ]}
                   >
                     {d} {d === 1 ? 'Day Before' : 'Days Before'}
@@ -560,8 +675,15 @@ export default function ItemDetailScreen() {
         </View>
 
         {/* Quick Actions Card */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>QUICK ACTIONS</Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+            QUICK ACTIONS
+          </Text>
 
           <View style={styles.actionsStack}>
             {/* Row 1: Use actions */}
@@ -572,24 +694,46 @@ export default function ItemDetailScreen() {
                     onPress={handleUseOne}
                     style={({ pressed }) => [
                       styles.actionBtn,
-                      styles.actionBtnGreen,
+                      {
+                        backgroundColor: colors.accentSoft,
+                        borderColor: colors.accent,
+                      },
                       pressed && styles.pressed,
                     ]}
                   >
-                    <FifoIcon name="check" size={17} color="#065F46" />
-                    <Text style={styles.actionTextGreen}>Use 1</Text>
+                    <FifoIcon name="check" size={17} color={colors.accentText} />
+                    <Text
+                      style={[
+                        styles.actionTextGreen,
+                        { color: colors.accentText },
+                      ]}
+                    >
+                      Use 1
+                    </Text>
                   </Pressable>
 
                   <Pressable
                     onPress={handleUseAll}
                     style={({ pressed }) => [
                       styles.actionBtn,
-                      styles.actionBtnGreen,
+                      {
+                        backgroundColor: colors.accentSoft,
+                        borderColor: colors.accent,
+                      },
                       pressed && styles.pressed,
                     ]}
                   >
-                    <FifoIcon name="check-circle" size={17} color="#065F46" />
-                    <Text style={styles.actionTextGreen}>
+                    <FifoIcon
+                      name="check-circle"
+                      size={17}
+                      color={colors.accentText}
+                    />
+                    <Text
+                      style={[
+                        styles.actionTextGreen,
+                        { color: colors.accentText },
+                      ]}
+                    >
                       Use All ({savedQty})
                     </Text>
                   </Pressable>
@@ -599,12 +743,22 @@ export default function ItemDetailScreen() {
                   onPress={handleUseOne}
                   style={({ pressed }) => [
                     styles.actionBtn,
-                    styles.actionBtnGreen,
+                    {
+                      backgroundColor: colors.accentSoft,
+                      borderColor: colors.accent,
+                    },
                     pressed && styles.pressed,
                   ]}
                 >
-                  <FifoIcon name="check" size={17} color="#065F46" />
-                  <Text style={styles.actionTextGreen}>Mark Used</Text>
+                  <FifoIcon name="check" size={17} color={colors.accentText} />
+                  <Text
+                    style={[
+                      styles.actionTextGreen,
+                      { color: colors.accentText },
+                    ]}
+                  >
+                    Mark Used
+                  </Text>
                 </Pressable>
               )}
             </View>
@@ -617,12 +771,24 @@ export default function ItemDetailScreen() {
                     onPress={handleMarkOpened}
                     style={({ pressed }) => [
                       styles.actionBtn,
-                      styles.actionBtnAmber,
+                      {
+                        backgroundColor: colors.warningSoft,
+                        borderColor: colors.warningBorder,
+                      },
                       pressed && styles.pressed,
                     ]}
                   >
-                    <FifoIcon name="unlock" size={17} color="#92400E" />
-                    <Text style={styles.actionTextAmber}>
+                    <FifoIcon
+                      name="unlock"
+                      size={17}
+                      color={colors.warningText}
+                    />
+                    <Text
+                      style={[
+                        styles.actionTextAmber,
+                        { color: colors.warningText },
+                      ]}
+                    >
                       Opened ({settings.openedCapDays}d)
                     </Text>
                   </Pressable>
@@ -633,12 +799,22 @@ export default function ItemDetailScreen() {
                     onPress={handleFreeze}
                     style={({ pressed }) => [
                       styles.actionBtn,
-                      styles.actionBtnBlue,
+                      {
+                        backgroundColor: colors.infoSoft,
+                        borderColor: colors.infoBorder,
+                      },
                       pressed && styles.pressed,
                     ]}
                   >
-                    <FifoIcon name="wind" size={17} color="#075985" />
-                    <Text style={styles.actionTextBlue}>Freeze (+90d)</Text>
+                    <FifoIcon name="wind" size={17} color={colors.infoText} />
+                    <Text
+                      style={[
+                        styles.actionTextBlue,
+                        { color: colors.infoText },
+                      ]}
+                    >
+                      Freeze (+90d)
+                    </Text>
                   </Pressable>
                 )}
               </View>
@@ -650,12 +826,15 @@ export default function ItemDetailScreen() {
               style={({ pressed }) => [
                 styles.actionBtn,
                 styles.actionBtnFull,
-                styles.actionBtnRed,
+                {
+                  backgroundColor: colors.dangerSoft,
+                  borderColor: colors.dangerBorder,
+                },
                 pressed && styles.pressed,
               ]}
             >
-              <FifoIcon name="trash-2" size={17} color="#991B1B" />
-              <Text style={styles.actionTextRed}>
+              <FifoIcon name="trash-2" size={17} color={colors.dangerText} />
+              <Text style={[styles.actionTextRed, { color: colors.dangerText }]}>
                 {savedQty > 1 ? 'Toss / Split Pack' : 'Toss Item'}
               </Text>
             </Pressable>
@@ -663,29 +842,59 @@ export default function ItemDetailScreen() {
 
           {/* Multi-item Used vs Tossed Split Panel */}
           {showTossSplit && savedQty > 1 && (
-            <View style={styles.tossSplitBox}>
-              <Text style={styles.tossSplitTitle}>
+            <View
+              style={[
+                styles.tossSplitBox,
+                {
+                  backgroundColor: colors.dangerSoft,
+                  borderColor: colors.dangerBorder,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.tossSplitTitle, { color: colors.dangerText }]}
+              >
                 Out of {savedQty} remaining, how many were tossed?
               </Text>
-              <Text style={styles.tossSplitSub}>
+              <Text style={[styles.tossSplitSub, { color: colors.dangerText }]}>
                 Used: {savedQty - tossedCount} • Tossed: {tossedCount}
               </Text>
 
               <View style={styles.tossStepperRow}>
                 <Pressable
                   onPress={() => setTossedCount((c) => Math.max(1, c - 1))}
-                  style={styles.qtyStepBtn}
+                  style={[
+                    styles.qtyStepBtn,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: colors.dangerBorder,
+                    },
+                  ]}
                 >
-                  <Text style={styles.qtyStepBtnText}>−</Text>
+                  <Text style={[styles.qtyStepBtnText, { color: colors.text }]}>
+                    −
+                  </Text>
                 </Pressable>
-                <Text style={styles.tossCountValue}>{tossedCount} tossed</Text>
+                <Text
+                  style={[styles.tossCountValue, { color: colors.dangerText }]}
+                >
+                  {tossedCount} tossed
+                </Text>
                 <Pressable
                   onPress={() =>
                     setTossedCount((c) => Math.min(savedQty, c + 1))
                   }
-                  style={styles.qtyStepBtn}
+                  style={[
+                    styles.qtyStepBtn,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: colors.dangerBorder,
+                    },
+                  ]}
                 >
-                  <Text style={styles.qtyStepBtnText}>+</Text>
+                  <Text style={[styles.qtyStepBtnText, { color: colors.text }]}>
+                    +
+                  </Text>
                 </Pressable>
               </View>
 
@@ -705,8 +914,15 @@ export default function ItemDetailScreen() {
         </View>
 
         {/* Vertical Activity History Card */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>UPDATE HISTORY</Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+            UPDATE HISTORY
+          </Text>
           <View style={styles.historyList}>
             {(
               item.history && item.history.length > 0
@@ -727,10 +943,18 @@ export default function ItemDetailScreen() {
                     <View
                       style={[
                         styles.historyDot,
-                        idx === 0 && styles.historyDotLatest,
+                        { backgroundColor: colors.borderStrong },
+                        idx === 0 && { backgroundColor: colors.accent },
                       ]}
                     />
-                    {!isLast && <View style={styles.historyLine} />}
+                    {!isLast && (
+                      <View
+                        style={[
+                          styles.historyLine,
+                          { backgroundColor: colors.border },
+                        ]}
+                      />
+                    )}
                   </View>
                   <View
                     style={[
@@ -739,13 +963,29 @@ export default function ItemDetailScreen() {
                     ]}
                   >
                     <View style={styles.historyTopLine}>
-                      <Text style={styles.historyAction}>{entry.action}</Text>
-                      <Text style={styles.historyTime}>
+                      <Text
+                        style={[styles.historyAction, { color: colors.text }]}
+                      >
+                        {entry.action}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.historyTime,
+                          { color: colors.textMuted },
+                        ]}
+                      >
                         {formatHistoryTimestamp(entry.timestamp)}
                       </Text>
                     </View>
                     {entry.details ? (
-                      <Text style={styles.historyDetails}>{entry.details}</Text>
+                      <Text
+                        style={[
+                          styles.historyDetails,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        {entry.details}
+                      </Text>
                     ) : null}
                   </View>
                 </View>
@@ -768,19 +1008,27 @@ export default function ItemDetailScreen() {
           <Animated.View
             style={[
               styles.cameraModalCard,
-              { transform: [{ scale: barcodeModalScale }] },
+              {
+                backgroundColor: colors.card,
+                transform: [{ scale: barcodeModalScale }],
+              },
             ]}
           >
             <View style={styles.cameraModalHeader}>
               <View style={styles.modalTitleRow}>
-                <FifoIcon name="barcode" size={20} color="#059669" />
-                <Text style={styles.cameraModalTitle}>Rescan Barcode</Text>
+                <FifoIcon name="barcode" size={20} color={colors.accent} />
+                <Text style={[styles.cameraModalTitle, { color: colors.text }]}>
+                  Rescan Barcode
+                </Text>
               </View>
               <Pressable
                 onPress={() => setShowBarcodeModal(false)}
-                style={styles.modalCloseBtn}
+                style={[
+                  styles.modalCloseBtn,
+                  { backgroundColor: colors.cardAlt },
+                ]}
               >
-                <FifoIcon name="x" size={18} color="#1E293B" />
+                <FifoIcon name="x" size={18} color={colors.text} />
               </Pressable>
             </View>
 
@@ -824,9 +1072,16 @@ export default function ItemDetailScreen() {
 
             <Pressable
               onPress={() => setShowBarcodeModal(false)}
-              style={styles.modalCancelBtn}
+              style={[
+                styles.modalCancelBtn,
+                { backgroundColor: colors.cardAlt },
+              ]}
             >
-              <Text style={styles.modalCancelText}>Cancel</Text>
+              <Text
+                style={[styles.modalCancelText, { color: colors.textSecondary }]}
+              >
+                Cancel
+              </Text>
             </Pressable>
           </Animated.View>
         </Animated.View>
@@ -840,17 +1095,24 @@ export default function ItemDetailScreen() {
         onRequestClose={() => setShowPhotoModal(false)}
       >
         <View style={styles.cameraModalBackdrop}>
-          <View style={styles.cameraModalCard}>
+          <View
+            style={[styles.cameraModalCard, { backgroundColor: colors.card }]}
+          >
             <View style={styles.cameraModalHeader}>
               <View style={styles.modalTitleRow}>
-                <FifoIcon name="camera" size={20} color="#059669" />
-                <Text style={styles.cameraModalTitle}>Update Photo</Text>
+                <FifoIcon name="camera" size={20} color={colors.accent} />
+                <Text style={[styles.cameraModalTitle, { color: colors.text }]}>
+                  Update Photo
+                </Text>
               </View>
               <Pressable
                 onPress={() => setShowPhotoModal(false)}
-                style={styles.modalCloseBtn}
+                style={[
+                  styles.modalCloseBtn,
+                  { backgroundColor: colors.cardAlt },
+                ]}
               >
-                <FifoIcon name="x" size={18} color="#1E293B" />
+                <FifoIcon name="x" size={18} color={colors.text} />
               </Pressable>
             </View>
 
@@ -874,9 +1136,19 @@ export default function ItemDetailScreen() {
             <View style={styles.photoModalActions}>
               <Pressable
                 onPress={() => setShowPhotoModal(false)}
-                style={[styles.modalCancelBtn, { flex: 1 }]}
+                style={[
+                  styles.modalCancelBtn,
+                  { flex: 1, backgroundColor: colors.cardAlt },
+                ]}
               >
-                <Text style={styles.modalCancelText}>Cancel</Text>
+                <Text
+                  style={[
+                    styles.modalCancelText,
+                    { color: colors.textSecondary },
+                  ]}
+                >
+                  Cancel
+                </Text>
               </Pressable>
               <Pressable
                 onPress={handleCaptureNewPhoto}

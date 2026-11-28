@@ -6,6 +6,8 @@ export type ViewMode = 'tiles' | 'list';
 
 export type SortOption = 'expiry' | 'name' | 'category';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export interface FoodHistoryEntry {
   id: string;
   /** ISO timestamp */
@@ -44,6 +46,8 @@ export interface FifoSettings {
   openedCapDays: number;
   autoBarcodeLookup: boolean;
   defaultViewMode: ViewMode;
+  themeMode?: ThemeMode;
+  accountName?: string;
 }
 
 export interface WasteStats {

@@ -4,16 +4,18 @@ import { FifoIcon } from './FifoIcon';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { useFifoTheme } from '../utils/theme';
 
 export function FloatingTabBar() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const { colors } = useFifoTheme();
 
-  if (pathname.startsWith('/item/')) {
+  if (pathname.startsWith('/item/') || pathname === '/settings') {
     return null;
   }
 
-  const navigate = (route: '/' | '/scan' | '/stats' | '/settings') => {
+  const navigate = (route: '/' | '/scan' | '/stats') => {
     if (Platform.OS !== 'web') {
       Haptics.selectionAsync().catch(() => {});
     }
@@ -23,13 +25,16 @@ export function FloatingTabBar() {
   const isHome = pathname === '/' || pathname === '/index';
   const isScan = pathname === '/scan';
   const isStats = pathname === '/stats';
-  const isSettings = pathname === '/settings';
 
   return (
     <View
       style={[
         styles.dockedBar,
-        { paddingBottom: Math.max(insets.bottom, 10) },
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.border,
+          paddingBottom: Math.max(insets.bottom, 10),
+        },
       ]}
     >
       <View style={styles.tabRow}>
@@ -38,16 +43,22 @@ export function FloatingTabBar() {
           onPress={() => navigate('/')}
           style={({ pressed }) => [
             styles.navItem,
-            isHome && styles.navItemActive,
+            isHome && { backgroundColor: colors.accentSoft },
             pressed && styles.pressed,
           ]}
         >
           <FifoIcon
             name="grid"
             size={19}
-            color={isHome ? '#059669' : '#64748B'}
+            color={isHome ? colors.accent : colors.textMuted}
           />
-          <Text style={[styles.navLabel, isHome && styles.navLabelActive]}>
+          <Text
+            style={[
+              styles.navLabel,
+              { color: colors.textMuted },
+              isHome && { color: colors.accentText, fontWeight: '700' },
+            ]}
+          >
             Kitchen
           </Text>
         </Pressable>
@@ -70,36 +81,23 @@ export function FloatingTabBar() {
           onPress={() => navigate('/stats')}
           style={({ pressed }) => [
             styles.navItem,
-            isStats && styles.navItemActive,
+            isStats && { backgroundColor: colors.accentSoft },
             pressed && styles.pressed,
           ]}
         >
           <FifoIcon
             name="pie-chart"
             size={19}
-            color={isStats ? '#059669' : '#64748B'}
+            color={isStats ? colors.accent : colors.textMuted}
           />
-          <Text style={[styles.navLabel, isStats && styles.navLabelActive]}>
+          <Text
+            style={[
+              styles.navLabel,
+              { color: colors.textMuted },
+              isStats && { color: colors.accentText, fontWeight: '700' },
+            ]}
+          >
             Freshness
-          </Text>
-        </Pressable>
-
-        {/* Settings / Reminders Tab */}
-        <Pressable
-          onPress={() => navigate('/settings')}
-          style={({ pressed }) => [
-            styles.navItem,
-            isSettings && styles.navItemActive,
-            pressed && styles.pressed,
-          ]}
-        >
-          <FifoIcon
-            name="sliders"
-            size={19}
-            color={isSettings ? '#059669' : '#64748B'}
-          />
-          <Text style={[styles.navLabel, isSettings && styles.navLabelActive]}>
-            Alerts
           </Text>
         </Pressable>
       </View>

@@ -29,7 +29,8 @@ export type FifoIconName =
   | 'bell'
   | 'refresh-cw'
   | 'barcode'
-  | 'chevron-left';
+  | 'chevron-left'
+  | 'user';
 
 interface FifoIconProps {
   name: FifoIconName;
@@ -261,6 +262,14 @@ export function FifoIcon({
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24">
           <Polyline points="15 18 9 12 15 6" {...common} />
+        </Svg>
+      );
+
+    case 'user':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" {...common} />
+          <Circle cx="12" cy="7" r="4" {...common} />
         </Svg>
       );
 
