@@ -1,15 +1,23 @@
 import React, { useEffect } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { Slot } from 'expo-router';
+import { router, Slot } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { FifoProvider } from '../store/FifoContext';
 import { FloatingTabBar } from '../components/FloatingTabBar';
 import { useFifoTheme } from '../utils/theme';
+import { subscribeToNotificationResponses } from '../utils/notifications';
 
 function RootShell() {
   const { isDark, colors } = useFifoTheme();
+
+  useEffect(() => {
+    const unsubscribe = subscribeToNotificationResponses((targetRoute) => {
+      router.push(targetRoute as '/notifications');
+    });
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     if (

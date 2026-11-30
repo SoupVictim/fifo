@@ -11,7 +11,11 @@ export function FloatingTabBar() {
   const insets = useSafeAreaInsets();
   const { colors } = useFifoTheme();
 
-  if (pathname.startsWith('/item/') || pathname === '/settings') {
+  if (
+    pathname.startsWith('/item/') ||
+    pathname === '/settings' ||
+    pathname === '/notifications'
+  ) {
     return null;
   }
 

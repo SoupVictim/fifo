@@ -30,13 +30,6 @@
     },
     "plugins": [
       "expo-router",
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Allow Fifo to scan food expiry dates, barcodes, and item photos",
-          "barcodeScannerEnabled": true
-        }
-      ],
       "expo-notifications",
       "expo-font",
       "expo-status-bar",
@@ -45,6 +38,14 @@
         {
           "enforceContrast": false,
           "style": "dark"
+        }
+      ],
+      [
+        "react-native-vision-camera",
+        {
+          "cameraPermissionText": "Allow Fifo to scan food expiry dates, barcodes, and item photos",
+          "enableFrameProcessors": true,
+          "enableCodeScanner": true
         }
       ]
     ],

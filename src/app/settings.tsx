@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -16,7 +17,10 @@ import * as Haptics from 'expo-haptics';
 import { useFifo } from '../store/FifoContext';
 import { ReminderLeadDays, ThemeMode } from '../types/fifo';
 import { getDaysRemaining } from '../utils/dateParser';
-import { sendTestExpiryNotification } from '../utils/notifications';
+import {
+  ensureNotificationPermissions,
+  sendTestExpiryNotification,
+} from '../utils/notifications';
 import { useFifoTheme } from '../utils/theme';
 
 const DIGEST_HOUR_OPTIONS = [
@@ -49,6 +53,25 @@ export default function SettingsScreen() {
     setTimeout(() => {
       setStatusFeedback(null);
     }, 2500);
+  };
+
+  const handleToggleNotifications = async (val: boolean) => {
+    if (!val) {
+      await updateSettings({ notificationsEnabled: false });
+      showFeedback('Expiry notifications turned off');
+      return;
+    }
+    const granted = await ensureNotificationPermissions();
+    if (granted) {
+      await updateSettings({ notificationsEnabled: true });
+      showFeedback('Expiry notifications turned on');
+    } else {
+      await updateSettings({ notificationsEnabled: false });
+      showFeedback('Notification permission denied — enable in Android Settings');
+      if (Platform.OS !== 'web') {
+        Linking.openSettings().catch(() => {});
+      }
+    }
   };
 
   const handleTestNotification = async () => {
@@ -240,6 +263,30 @@ export default function SettingsScreen() {
           <Text style={[styles.cardSectionTitle, { color: colors.accent }]}>
             Expiry Alerts
           </Text>
+
+          {/* Master Notification Permission Toggle */}
+          <View style={styles.settingRowInline}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.settingTitle, { color: colors.text }]}>
+                Expiry Notifications
+              </Text>
+              <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
+                Allow phone reminders before food expires
+              </Text>
+            </View>
+            <Switch
+              value={settings.notificationsEnabled !== false}
+              onValueChange={handleToggleNotifications}
+              trackColor={{ false: colors.borderStrong, true: '#A7F3D0' }}
+              thumbColor={
+                settings.notificationsEnabled !== false
+                  ? colors.accent
+                  : '#F8FAFC'
+              }
+            />
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
           {/* Default Lead Time (1, 2, 3 days before) */}
           <View style={styles.settingBlock}>

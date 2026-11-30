@@ -35,6 +35,7 @@ export default function KitchenInventoryScreen() {
     viewMode,
     setViewMode,
     consumeItem,
+    unreadAlertCount,
   } = useFifo();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -215,11 +216,6 @@ export default function KitchenInventoryScreen() {
     }
   }, [params.addedName, params.addedDays, params.toastTitle, params.toastSub]);
 
-  const urgentCount = useMemo(
-    () => items.filter((i) => getDaysRemaining(i.expiryDate) <= 2).length,
-    [items]
-  );
-
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = items.filter((item) => {
@@ -298,28 +294,25 @@ export default function KitchenInventoryScreen() {
         </View>
 
         <View style={styles.headerRight}>
-          {/* Urgent Alert Pill */}
-          <View
-            style={[
-              styles.urgentBadge,
-              urgentCount === 0 && styles.urgentBadgeSafe,
+          {/* Notification Bell Icon with Red Unread Badge */}
+          <Pressable
+            onPress={() => router.push('/notifications')}
+            style={({ pressed }) => [
+              styles.bellBtn,
+              { backgroundColor: colors.card, borderColor: colors.border },
+              pressed && { opacity: 0.75 },
             ]}
+            accessibilityLabel="Notifications"
           >
-            <View
-              style={[
-                styles.urgentDot,
-                urgentCount === 0 && { backgroundColor: '#10B981' },
-              ]}
-            />
-            <Text
-              style={[
-                styles.urgentBadgeText,
-                urgentCount === 0 && { color: '#047857' },
-              ]}
-            >
-              {urgentCount > 0 ? `${urgentCount} expiring` : 'All fresh'}
-            </Text>
-          </View>
+            <FifoIcon name="bell" size={18} color={colors.text} />
+            {unreadAlertCount > 0 && (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeText}>
+                  {unreadAlertCount > 9 ? '9+' : unreadAlertCount}
+                </Text>
+              </View>
+            )}
+          </Pressable>
 
           {/* 1-Tap View Switcher (Tiles vs List) */}
           <View
@@ -788,31 +781,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  urgentBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FFFBEB',
+  bellBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#FDE68A',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
   },
-  urgentBadgeSafe: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#EF4444',
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
-  urgentDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#F59E0B',
-  },
-  urgentBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#B45309',
+  bellBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '900',
   },
   viewToggleSegment: {
     flexDirection: 'row',
