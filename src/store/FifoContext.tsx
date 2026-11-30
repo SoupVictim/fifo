@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   FifoSettings,
@@ -11,8 +12,10 @@ import {
 } from '../types/fifo';
 import { addDaysToIso, formatReadableDate, getDaysRemaining, getTodayIso } from '../utils/dateParser';
 import {
+  cancelAllScheduledExpiryNotifications,
   cancelItemNotification,
   configureNotificationsHandler,
+  ensureNotificationPermissions,
   scheduleExpiryNotification,
 } from '../utils/notifications';
 
@@ -20,6 +23,8 @@ const STORAGE_KEYS = {
   ITEMS: '@fifo/items_v1',
   SETTINGS: '@fifo/settings_v1',
   STATS: '@fifo/stats_v1',
+  NOTIF_PROMPTED: '@fifo/notif_prompted_v1',
+  READ_ALERTS: '@fifo/read_alerts_v1',
 };
 
 const DEFAULT_SETTINGS: FifoSettings = {
@@ -31,6 +36,7 @@ const DEFAULT_SETTINGS: FifoSettings = {
   defaultViewMode: 'tiles',
   themeMode: 'light',
   accountName: 'My Household',
+  notificationsEnabled: true,
 };
 
 const DEFAULT_STATS: WasteStats = {
@@ -124,6 +130,11 @@ interface FifoContextValue {
   stats: WasteStats;
   viewMode: ViewMode;
   isLoaded: boolean;
+  urgentAlerts: FoodItem[];
+  readAlertKeys: string[];
+  unreadAlertCount: number;
+  markAlertRead: (alertKey: string) => Promise<void>;
+  markAllAlertsRead: () => Promise<void>;
   setViewMode: (mode: ViewMode) => void;
   addItem: (input: AddFoodItemInput) => Promise<FoodItem>;
   updateItem: (id: string, patch: Partial<FoodItem>) => Promise<void>;
@@ -143,17 +154,23 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<FifoSettings>(DEFAULT_SETTINGS);
   const [stats, setStats] = useState<WasteStats>(DEFAULT_STATS);
   const [viewMode, setViewModeState] = useState<ViewMode>('tiles');
+  const [readAlertKeys, setReadAlertKeys] = useState<string[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     configureNotificationsHandler();
     (async () => {
       try {
-        const [rawItems, rawSettings, rawStats] = await Promise.all([
+        const [rawItems, rawSettings, rawStats, rawReadAlerts] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEYS.ITEMS),
           AsyncStorage.getItem(STORAGE_KEYS.SETTINGS),
           AsyncStorage.getItem(STORAGE_KEYS.STATS),
+          AsyncStorage.getItem(STORAGE_KEYS.READ_ALERTS),
         ]);
+
+        if (rawReadAlerts) {
+          setReadAlertKeys(JSON.parse(rawReadAlerts));
+        }
 
         if (rawSettings) {
           const parsedSettings: FifoSettings = {
@@ -174,6 +191,28 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
 
         if (rawStats) {
           setStats({ ...DEFAULT_STATS, ...JSON.parse(rawStats) });
+        }
+
+        // Ask for OS notification permission once when the app is first opened
+        if (Platform.OS !== 'web') {
+          const alreadyPrompted = await AsyncStorage.getItem(
+            STORAGE_KEYS.NOTIF_PROMPTED
+          );
+          if (!alreadyPrompted) {
+            await AsyncStorage.setItem(STORAGE_KEYS.NOTIF_PROMPTED, '1');
+            const granted = await ensureNotificationPermissions();
+            if (!granted) {
+              const baseSettings = rawSettings
+                ? { ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) }
+                : DEFAULT_SETTINGS;
+              const updated = { ...baseSettings, notificationsEnabled: false };
+              setSettings(updated);
+              await AsyncStorage.setItem(
+                STORAGE_KEYS.SETTINGS,
+                JSON.stringify(updated)
+              );
+            }
+          }
         }
       } catch {
         setItems(createStarterItems());
@@ -221,17 +260,23 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
 
   const addItem = useCallback(
     async (input: AddFoodItemInput): Promise<FoodItem> => {
-      const notifId = await scheduleExpiryNotification(
-        {
-          name: input.name,
-          category: input.category,
-          expiryDate: input.expiryDate,
-          reminderDaysBefore: input.reminderDaysBefore,
-        },
-        settings.dailyDigestHour
-      );
-
+      const itemId = `fifo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const qty = Math.max(1, Math.round(input.quantity ?? 1));
+      const notifId =
+        settings.notificationsEnabled !== false
+          ? await scheduleExpiryNotification(
+              {
+                id: itemId,
+                name: input.name,
+                category: input.category,
+                quantity: qty,
+                expiryDate: input.expiryDate,
+                reminderDaysBefore: input.reminderDaysBefore,
+              },
+              settings.dailyDigestHour
+            )
+          : undefined;
+
       const initialEntry: FoodHistoryEntry = {
         id: `hist-${Date.now()}`,
         timestamp: new Date().toISOString(),
@@ -239,7 +284,7 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         details: `${qty > 1 ? `Qty ${qty} • ` : ''}${input.category} • Exp ${formatReadableDate(input.expiryDate)}`,
       };
       const newItem: FoodItem = {
-        id: `fifo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: itemId,
         name: input.name.trim() || 'Food Item',
         brand: input.brand?.trim() || undefined,
         barcode: input.barcode,
@@ -258,7 +303,12 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
       await persistItems(next);
       return newItem;
     },
-    [items, persistItems, settings.dailyDigestHour]
+    [
+      items,
+      persistItems,
+      settings.dailyDigestHour,
+      settings.notificationsEnabled,
+    ]
   );
 
   const updateItem = useCallback(
@@ -273,10 +323,10 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         patch.name !== undefined
       ) {
         await cancelItemNotification(existing.notificationId);
-        merged.notificationId = await scheduleExpiryNotification(
-          merged,
-          settings.dailyDigestHour
-        );
+        merged.notificationId =
+          settings.notificationsEnabled !== false
+            ? await scheduleExpiryNotification(merged, settings.dailyDigestHour)
+            : undefined;
       }
 
       if (!patch.history) {
@@ -339,7 +389,12 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
       const next = items.map((i) => (i.id === id ? merged : i));
       await persistItems(next);
     },
-    [items, persistItems, settings.dailyDigestHour]
+    [
+      items,
+      persistItems,
+      settings.dailyDigestHour,
+      settings.notificationsEnabled,
+    ]
   );
 
   const markItemOpened = useCallback(
@@ -479,6 +534,9 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
   const updateSettings = useCallback(
     async (patch: Partial<FifoSettings>) => {
       const next = { ...settings, ...patch };
+      if (patch.notificationsEnabled === false) {
+        await cancelAllScheduledExpiryNotifications();
+      }
       await persistSettings(next);
     },
     [settings, persistSettings]
@@ -490,6 +548,54 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
     await persistStats(DEFAULT_STATS);
   }, [persistItems, persistStats]);
 
+  const urgentAlerts = useMemo(() => {
+    return items
+      .filter((item) => getDaysRemaining(item.expiryDate) <= 2)
+      .sort(
+        (a, b) =>
+          getDaysRemaining(a.expiryDate) - getDaysRemaining(b.expiryDate)
+      );
+  }, [items]);
+
+  const unreadAlertCount = useMemo(() => {
+    return urgentAlerts.filter(
+      (item) => !readAlertKeys.includes(`${item.id}:${item.expiryDate}`)
+    ).length;
+  }, [urgentAlerts, readAlertKeys]);
+
+  const markAlertRead = useCallback(
+    async (alertKey: string) => {
+      if (readAlertKeys.includes(alertKey)) return;
+      const next = [...readAlertKeys, alertKey];
+      setReadAlertKeys(next);
+      try {
+        await AsyncStorage.setItem(
+          STORAGE_KEYS.READ_ALERTS,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore
+      }
+    },
+    [readAlertKeys]
+  );
+
+  const markAllAlertsRead = useCallback(async () => {
+    const allKeys = urgentAlerts.map(
+      (item) => `${item.id}:${item.expiryDate}`
+    );
+    const merged = Array.from(new Set([...readAlertKeys, ...allKeys]));
+    setReadAlertKeys(merged);
+    try {
+      await AsyncStorage.setItem(
+        STORAGE_KEYS.READ_ALERTS,
+        JSON.stringify(merged)
+      );
+    } catch {
+      // Ignore
+    }
+  }, [urgentAlerts, readAlertKeys]);
+
   return (
     <FifoContext.Provider
       value={{
@@ -498,6 +604,11 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         stats,
         viewMode,
         isLoaded,
+        urgentAlerts,
+        readAlertKeys,
+        unreadAlertCount,
+        markAlertRead,
+        markAllAlertsRead,
         setViewMode,
         addItem,
         updateItem,

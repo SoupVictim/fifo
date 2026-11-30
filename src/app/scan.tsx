@@ -13,8 +13,8 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { CameraView, FocusMode, useCameraPermissions } from 'expo-camera';
-import { router } from 'expo-router';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
+import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { FifoIcon } from '../components/FifoIcon';
@@ -26,12 +26,29 @@ import {
   formatReadableDate,
   getDaysRemaining,
   getTodayIso,
+  parseExpiryDateFromText,
 } from '../utils/dateParser';
 import { recognizeExpiryFromImage } from '../utils/ocrService';
 import { lookupBarcodeOpenFoodFacts } from '../utils/openFoodFacts';
 import { DayExpiryCircle } from '../components/DayExpiryCircle';
 import { FoodThumbnail } from '../components/FoodThumbnail';
 import { useFifoTheme } from '../utils/theme';
+import { useSafeCameraPermission } from '../utils/cameraPermission';
+import type { VisionExpiryCameraHandle } from '../components/VisionExpiryCamera';
+
+const useVisionCamera =
+  Platform.OS !== 'web' &&
+  Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
+
+const VisionExpiryCamera = useVisionCamera
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('../components/VisionExpiryCamera').VisionExpiryCamera
+  : null;
+
+const VisionBarcodeCamera = useVisionCamera
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('../components/VisionBarcodeCamera').VisionBarcodeCamera
+  : null;
 
 const ZOOM_PRESETS = [
   { label: '1x', value: 0 },
@@ -41,15 +58,19 @@ const ZOOM_PRESETS = [
 
 export default function ScanScreen() {
   const insets = useSafeAreaInsets();
+  const pathname = usePathname();
+  const isFocused = pathname === '/scan';
   const { colors } = useFifoTheme();
   const { height: windowHeight } = useWindowDimensions();
   const { settings, addItem } = useFifo();
-  const [permission, requestPermission] = useCameraPermissions();
-  const cameraRef = useRef<CameraView | null>(null);
+  const permission = useSafeCameraPermission();
+  const visionRef = useRef<VisionExpiryCameraHandle | null>(null);
 
   // Step Navigation (1 = Scan Expiry Camera, 2 = Confirm & Save)
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
   const autoRequestedRef = useRef(false);
+  const isAutoCapturingRef = useRef(false);
+  const [autoScanEnabled, setAutoScanEnabled] = useState(true);
   const [showBarcodeModal, setShowBarcodeModal] = useState(false);
   const barcodeModalOpacity = useRef(new Animated.Value(0)).current;
   const barcodeModalScale = useRef(new Animated.Value(0.95)).current;
@@ -84,7 +105,6 @@ export default function ScanScreen() {
   // Camera Hardware Controls (Zoom, Autofocus, Torch)
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(0);
-  const [focusMode, setFocusMode] = useState<FocusMode>('on');
   const [isRefocusing, setIsRefocusing] = useState(false);
 
   // Scan Status & Visual Confirmation State
@@ -112,33 +132,57 @@ export default function ScanScreen() {
   );
   const [photoUri, setPhotoUri] = useState<string | undefined>(undefined);
   const [statusMessage, setStatusMessage] = useState<string>(
-    'Point at expiry date or barcode (tap 2x/3x for tiny print)'
+    'Auto-scanning expiry date in green box...'
   );
 
   useEffect(() => {
     setReminderDays(settings.defaultReminderDays);
   }, [settings.defaultReminderDays]);
 
+  useEffect(() => {
+    if (currentStep === 1 && !showSuccessTick) {
+      isAutoCapturingRef.current = false;
+    }
+  }, [currentStep, showSuccessTick]);
+
+  const handleLiveVisionText = (text: string) => {
+    if (
+      !isFocused ||
+      currentStep !== 1 ||
+      !autoScanEnabled ||
+      showSuccessTick ||
+      showBarcodeModal ||
+      isAutoCapturingRef.current
+    ) {
+      return;
+    }
+    const parsed = parseExpiryDateFromText(text);
+    if (parsed) {
+      isAutoCapturingRef.current = true;
+      playDateSuccessAndAdvance(parsed.isoDate, parsed.matchedText);
+    }
+  };
+
   // Auto-request camera permission once when opening the Scan screen
   useEffect(() => {
     if (
       Platform.OS !== 'web' &&
-      permission &&
+      permission.isLoaded &&
       !permission.granted &&
       permission.canAskAgain &&
       !autoRequestedRef.current
     ) {
       autoRequestedRef.current = true;
-      requestPermission().catch(() => {});
+      permission.requestPermission().catch(() => {});
     }
-  }, [permission, requestPermission]);
+  }, [permission.isLoaded, permission.granted, permission.canAskAgain, permission.requestPermission]);
 
   const handleEnableCameraPress = async () => {
-    if (permission && !permission.canAskAgain) {
+    if (!permission.canAskAgain) {
       Linking.openSettings().catch(() => {});
       return;
     }
-    await requestPermission().catch(() => {});
+    await permission.requestPermission().catch(() => {});
   };
 
   const triggerStrongConfirmFeedback = (
@@ -162,14 +206,13 @@ export default function ScanScreen() {
   };
 
   const handleTapToRefocus = () => {
-    if (!permission?.granted || Platform.OS === 'web') return;
+    if (!permission.granted || Platform.OS === 'web') return;
     Haptics.selectionAsync().catch(() => {});
     setIsRefocusing(true);
-    setFocusMode('off');
-    setTimeout(() => {
-      setFocusMode('on');
-      setTimeout(() => setIsRefocusing(false), 500);
-    }, 80);
+    if (VisionExpiryCamera && visionRef.current) {
+      visionRef.current.refocusCenter();
+    }
+    setTimeout(() => setIsRefocusing(false), 450);
   };
 
   const handleSelectZoom = (val: number) => {
@@ -207,7 +250,7 @@ export default function ScanScreen() {
     if (isScanningOcr || showSuccessTick) return;
 
     // Web / no-camera fallback simulation so desktop testing works
-    if (!permission?.granted || !cameraRef.current || Platform.OS === 'web') {
+    if (!permission.granted || Platform.OS === 'web' || !visionRef.current) {
       const simulatedDate = addDaysToIso(getTodayIso(), 4);
       playDateSuccessAndAdvance(simulatedDate);
       return;
@@ -217,49 +260,24 @@ export default function ScanScreen() {
       setIsScanningOcr(true);
       setStatusMessage('Reading expiry date from label...');
 
-      const frame = await cameraRef.current.takePictureAsync({
-        quality: 0.45,
-        base64: true,
-        shutterSound: false,
-      });
-
-      if (!frame) {
+      const uri = await visionRef.current.takePhotoUri();
+      if (!uri) {
         setIsScanningOcr(false);
-        setStatusMessage('Could not capture frame — tap Read Expiry Date again');
+        setStatusMessage('Could not capture frame — try again');
         return;
       }
-
-      const result = await recognizeExpiryFromImage({
-        uri: frame.uri,
-        base64: frame.base64,
-        width: frame.width,
-        height: frame.height,
-      });
-
+      const result = await recognizeExpiryFromImage({ uri });
       setIsScanningOcr(false);
-
       if (result.parsed) {
         playDateSuccessAndAdvance(
           result.parsed.isoDate,
           result.parsed.matchedText
         );
-      } else if (result.rawText) {
-        const snippet = result.rawText.replace(/\s+/g, ' ').slice(0, 28);
-        setStatusMessage(
-          `Read "${snippet}" — try 2x Zoom or Skip below`
-        );
-        triggerStrongConfirmFeedback(
-          'DATE NOT CLEAR YET',
-          'Center date in green box, try 2x 🔍 Zoom, or Skip',
-          'warning'
-        );
       } else {
-        setStatusMessage(
-          'No date in green box — try 2x 🔍 Zoom or Skip below'
-        );
+        setStatusMessage('No date detected — try 2x 🔍 Zoom or Skip');
         triggerStrongConfirmFeedback(
           'COULD NOT READ DATE',
-          'Center the date inside the green box or tap Skip',
+          'Center date in green box, try 2x 🔍 Zoom, or Skip',
           'warning'
         );
       }
@@ -270,14 +288,11 @@ export default function ScanScreen() {
   };
 
   const handleSnapThumbnailPhoto = async () => {
-    if (!cameraRef.current || !permission?.granted) return;
+    if (!permission.granted || !visionRef.current) return;
     try {
-      const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.65,
-        shutterSound: false,
-      });
-      if (photo?.uri) {
-        setPhotoUri(photo.uri);
+      const uri = await visionRef.current.takePhotoUri();
+      if (uri) {
+        setPhotoUri(uri);
         setStatusMessage('✓ Item photo saved');
         triggerStrongConfirmFeedback(
           'PHOTO SAVED',
@@ -290,7 +305,7 @@ export default function ScanScreen() {
     }
   };
 
-  const handleBarcodeScanned = async ({ data }: { data: string }) => {
+  const handleBarcodeScanned = async (data: string) => {
     if (
       !showBarcodeModal ||
       isLookingUpBarcode ||
@@ -491,15 +506,20 @@ export default function ScanScreen() {
                   styles.cameraContainerSuccessBorder,
               ]}
             >
-              {cameraGranted ? (
+              {cameraGranted && VisionExpiryCamera ? (
                 <>
-                  <CameraView
-                    ref={cameraRef}
-                    style={styles.cameraPreview}
-                    facing="back"
-                    zoom={zoomLevel}
-                    autofocus={focusMode}
-                    enableTorch={torchEnabled}
+                  <VisionExpiryCamera
+                    ref={visionRef}
+                    isActive={
+                      isFocused &&
+                      currentStep === 1 &&
+                      Boolean(cameraGranted) &&
+                      !showBarcodeModal
+                    }
+                    autoScanEnabled={autoScanEnabled && !showSuccessTick}
+                    zoomPreset={zoomLevel}
+                    torchEnabled={torchEnabled}
+                    onTextRecognized={handleLiveVisionText}
                   />
 
                   {/* Camera HUD Overlay (only rendered when camera is granted) */}
@@ -584,10 +604,10 @@ export default function ScanScreen() {
                       <View style={styles.vignetteBottom} />
                     </View>
 
-                    {/* Top Status Pill & Torch */}
+                    {/* Top Status Pill, Auto Toggle & Torch */}
                     <View style={styles.hudTopRow}>
                       <View style={styles.statusPill}>
-                        {isScanningOcr ? (
+                        {isScanningOcr || autoScanEnabled ? (
                           <ActivityIndicator size="small" color="#10B981" />
                         ) : (
                           <View style={styles.statusDot} />
@@ -596,6 +616,34 @@ export default function ScanScreen() {
                           {isRefocusing ? 'Refocusing...' : statusMessage}
                         </Text>
                       </View>
+
+                      <Pressable
+                        onPress={() => {
+                          setAutoScanEnabled((prev) => {
+                            const next = !prev;
+                            setStatusMessage(
+                              next
+                                ? 'Auto-scanning expiry date in green box...'
+                                : 'Manual mode — tap Read Expiry Date'
+                            );
+                            return next;
+                          });
+                        }}
+                        style={[
+                          styles.autoPillBtn,
+                          autoScanEnabled && styles.autoPillBtnActive,
+                        ]}
+                        accessibilityLabel="Toggle automatic expiry scanning"
+                      >
+                        <Text
+                          style={[
+                            styles.autoPillText,
+                            autoScanEnabled && styles.autoPillTextActive,
+                          ]}
+                        >
+                          {autoScanEnabled ? 'AUTO' : 'MANUAL'}
+                        </Text>
+                      </Pressable>
 
                       <Pressable
                         onPress={() => setTorchEnabled((t) => !t)}
@@ -1259,15 +1307,10 @@ export default function ScanScreen() {
             </View>
 
             <View style={styles.barcodeCameraBox}>
-              {cameraGranted ? (
+              {cameraGranted && VisionBarcodeCamera ? (
                 <>
-                  <CameraView
-                    style={styles.cameraPreview}
-                    facing="back"
-                    autofocus="on"
-                    barcodeScannerSettings={{
-                      barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'],
-                    }}
+                  <VisionBarcodeCamera
+                    isActive={showBarcodeModal}
                     onBarcodeScanned={handleBarcodeScanned}
                   />
                   <View style={styles.barcodeModalOverlay} pointerEvents="none">
@@ -1525,6 +1568,29 @@ const styles = StyleSheet.create({
   },
   torchBtnActive: {
     backgroundColor: '#FACC15',
+  },
+  autoPillBtn: {
+    height: 38,
+    paddingHorizontal: 11,
+    borderRadius: 19,
+    backgroundColor: 'rgba(15, 23, 42, 0.86)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  autoPillBtnActive: {
+    backgroundColor: '#10B981',
+    borderColor: '#34D399',
+  },
+  autoPillText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.4,
+  },
+  autoPillTextActive: {
+    color: '#064E3B',
   },
   reticleBox: {
     flex: 1,

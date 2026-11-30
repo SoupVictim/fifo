@@ -1,0 +1,19 @@
+diff --git a/node_modules/react-native-vision-camera-text-recognition/android/src/main/java/com/visioncameratextrecognition/VisionCameraTextRecognitionPlugin.kt b/node_modules/react-native-vision-camera-text-recognition/android/src/main/java/com/visioncameratextrecognition/VisionCameraTextRecognitionPlugin.kt
+index f48c947..fe6fd0f 100644
+--- a/node_modules/react-native-vision-camera-text-recognition/android/src/main/java/com/visioncameratextrecognition/VisionCameraTextRecognitionPlugin.kt
++++ b/node_modules/react-native-vision-camera-text-recognition/android/src/main/java/com/visioncameratextrecognition/VisionCameraTextRecognitionPlugin.kt
+@@ -51,11 +51,12 @@ class VisionCameraTextRecognitionPlugin(proxy: VisionCameraProxy, options: Map<S
+         try {
+             val text: Text = Tasks.await(task)
+             if (text.text.isEmpty()) {
+-                return WritableNativeMap().toHashMap()
++                return HashMap()
+             }
+             data.putString("resultText", text.text)
+             data.putArray("blocks", getBlocks(text.textBlocks))
+-            return data.toHashMap()
++            @Suppress("UNCHECKED_CAST")
++            return data.toHashMap() as HashMap<String, Any>
+         } catch (e: Exception) {
+             e.printStackTrace()
+             return null

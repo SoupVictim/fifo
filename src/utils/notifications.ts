@@ -81,8 +81,22 @@ export async function cancelItemNotification(notificationId?: string): Promise<v
   }
 }
 
+export async function cancelAllScheduledExpiryNotifications(): Promise<void> {
+  const Notifications = getNativeNotifications();
+  if (!Notifications) return;
+
+  try {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch {
+    // Ignore
+  }
+}
+
 export async function scheduleExpiryNotification(
-  item: Pick<FoodItem, 'name' | 'category' | 'expiryDate' | 'reminderDaysBefore'>,
+  item: Pick<FoodItem, 'name' | 'category' | 'expiryDate' | 'reminderDaysBefore'> & {
+    id?: string;
+    quantity?: number;
+  },
   digestHour: number = 9
 ): Promise<string | undefined> {
   const Notifications = getNativeNotifications();
@@ -116,11 +130,15 @@ export async function scheduleExpiryNotification(
       item.reminderDaysBefore === 1
         ? 'tomorrow'
         : `in ${item.reminderDaysBefore} days`;
+    const qtyLabel = (item.quantity ?? 1) > 1 ? ` (×${item.quantity})` : '';
     const id = await Notifications.scheduleNotificationAsync({
       content: {
-        title: `Fifo: ${item.name} expires ${dayWord}`,
-        body: `${item.category} item • Best before ${formatReadableDate(item.expiryDate)}. Use it soon or move to Freezer!`,
+        title: `Fifo: ${item.name}${qtyLabel} expires ${dayWord}`,
+        body: `${item.category} • Best before ${formatReadableDate(item.expiryDate)}. Tap to view, use, or freeze!`,
         sound: true,
+        data: item.id
+          ? { screen: 'item', itemId: item.id }
+          : { screen: 'notifications' },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -158,11 +176,56 @@ export async function sendTestExpiryNotification(
           ? `Use "${sampleItemName}" first (First In, First Out) or freeze it in one tap.`
           : 'Your expiry reminders are active and ready.',
         sound: true,
+        data: { screen: 'notifications' },
       },
       trigger: null,
     });
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Listens for taps on OS notifications (both foreground/background and cold start)
+ * and invokes `onRoute` with the target app path.
+ */
+export function subscribeToNotificationResponses(
+  onRoute: (route: string) => void
+): () => void {
+  const Notifications = getNativeNotifications();
+  if (!Notifications) return () => {};
+
+  const handleData = (data: Record<string, unknown> | undefined) => {
+    if (!data) return;
+    if (data.screen === 'item' && typeof data.itemId === 'string') {
+      onRoute(`/item/${data.itemId}`);
+    } else if (data.screen === 'notifications') {
+      onRoute('/notifications');
+    }
+  };
+
+  try {
+    Notifications.getLastNotificationResponseAsync()
+      .then((res) => {
+        const data = res?.notification?.request?.content?.data as
+          | Record<string, unknown>
+          | undefined;
+        handleData(data);
+      })
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener((res) => {
+      const data = res?.notification?.request?.content?.data as
+        | Record<string, unknown>
+        | undefined;
+      handleData(data);
+    });
+
+    return () => {
+      sub.remove();
+    };
+  } catch {
+    return () => {};
   }
 }

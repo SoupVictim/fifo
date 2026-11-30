@@ -48,6 +48,7 @@ export interface FifoSettings {
   defaultViewMode: ViewMode;
   themeMode?: ThemeMode;
   accountName?: string;
+  notificationsEnabled?: boolean;
 }
 
 export interface WasteStats {

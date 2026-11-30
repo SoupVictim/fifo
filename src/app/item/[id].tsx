@@ -12,7 +12,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -29,6 +28,20 @@ import {
 } from '../../utils/dateParser';
 import { lookupBarcodeOpenFoodFacts } from '../../utils/openFoodFacts';
 import { useFifoTheme } from '../../utils/theme';
+import { useSafeCameraPermission } from '../../utils/cameraPermission';
+import type { VisionPhotoCameraHandle } from '../../components/VisionPhotoCamera';
+
+const VisionBarcodeCamera =
+  Platform.OS !== 'web'
+    ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('../../components/VisionBarcodeCamera').VisionBarcodeCamera
+    : null;
+
+const VisionPhotoCamera =
+  Platform.OS !== 'web'
+    ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('../../components/VisionPhotoCamera').VisionPhotoCamera
+    : null;
 
 function formatHistoryTimestamp(iso: string): string {
   const d = new Date(iso);
@@ -72,8 +85,8 @@ export default function ItemDetailScreen() {
   );
 
   // Camera Modals (Re-scan Barcode & Update Photo)
-  const [permission, requestPermission] = useCameraPermissions();
-  const photoCameraRef = useRef<CameraView | null>(null);
+  const permission = useSafeCameraPermission();
+  const photoCameraRef = useRef<VisionPhotoCameraHandle | null>(null);
   const [showBarcodeModal, setShowBarcodeModal] = useState(false);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [isLookingUpBarcode, setIsLookingUpBarcode] = useState(false);
@@ -169,16 +182,16 @@ export default function ItemDetailScreen() {
   };
 
   const ensureCameraOrOpen = async (onReady: () => void) => {
-    if (Platform.OS === 'web' || permission?.granted) {
+    if (Platform.OS === 'web' || permission.granted) {
       onReady();
       return;
     }
-    if (permission && !permission.canAskAgain) {
+    if (!permission.canAskAgain) {
       Linking.openSettings().catch(() => {});
       return;
     }
-    const res = await requestPermission().catch(() => null);
-    if (res?.granted) {
+    const ok = await permission.requestPermission().catch(() => false);
+    if (ok) {
       onReady();
     }
   };
@@ -204,7 +217,7 @@ export default function ItemDetailScreen() {
     });
   };
 
-  const handleBarcodeScanned = async ({ data }: { data: string }) => {
+  const handleBarcodeScanned = async (data: string) => {
     if (!showBarcodeModal || isLookingUpBarcode || data === lastBarcode) {
       return;
     }
@@ -239,12 +252,9 @@ export default function ItemDetailScreen() {
   const handleCaptureNewPhoto = async () => {
     if (!photoCameraRef.current) return;
     try {
-      const pic = await photoCameraRef.current.takePictureAsync({
-        quality: 0.65,
-        shutterSound: false,
-      });
-      if (pic?.uri) {
-        setPhotoUri(pic.uri);
+      const uri = await photoCameraRef.current.takePhotoUri();
+      if (uri) {
+        setPhotoUri(uri);
         if (Platform.OS !== 'web') {
           Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Success
@@ -1033,15 +1043,10 @@ export default function ItemDetailScreen() {
             </View>
 
             <View style={styles.modalCameraBox}>
-              {permission?.granted ? (
+              {permission.granted && VisionBarcodeCamera ? (
                 <>
-                  <CameraView
-                    style={StyleSheet.absoluteFill}
-                    facing="back"
-                    autofocus="on"
-                    barcodeScannerSettings={{
-                      barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'],
-                    }}
+                  <VisionBarcodeCamera
+                    isActive={showBarcodeModal}
                     onBarcodeScanned={handleBarcodeScanned}
                   />
                   <View style={styles.modalReticleOverlay} pointerEvents="none">
@@ -1117,12 +1122,10 @@ export default function ItemDetailScreen() {
             </View>
 
             <View style={styles.modalCameraBox}>
-              {permission?.granted ? (
-                <CameraView
+              {permission.granted && VisionPhotoCamera ? (
+                <VisionPhotoCamera
                   ref={photoCameraRef}
-                  style={StyleSheet.absoluteFill}
-                  facing="back"
-                  autofocus="on"
+                  isActive={showPhotoModal}
                 />
               ) : (
                 <View style={styles.modalFallback}>
