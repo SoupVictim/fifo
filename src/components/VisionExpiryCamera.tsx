@@ -58,16 +58,63 @@ export const VisionExpiryCamera = forwardRef<
   }));
 
   const handleWorkletText = useRunOnJS(
-    (payload: unknown) => {
+    (payload: unknown, frameWidth: number, frameHeight: number) => {
       if (!autoScanEnabled || !payload) return;
 
       // Support both single Text object and Text[] shapes from plugin versions
       const item = Array.isArray(payload) ? payload[0] : payload;
       if (!item || typeof item !== 'object') return;
 
-      const resultText = (item as { resultText?: string }).resultText;
-      if (typeof resultText === 'string' && resultText.trim().length > 0) {
-        onTextRecognized(resultText);
+      const typed = item as {
+        resultText?: string;
+        blocks?: Array<{
+          blockText?: string;
+          blockFrame?: {
+            x?: number;
+            y?: number;
+            width?: number;
+            height?: number;
+            boundingCenterX?: number;
+            boundingCenterY?: number;
+          };
+        }>;
+      };
+
+      // Filter blocks to the center green focus box in upright portrait coordinates
+      if (Array.isArray(typed.blocks) && typed.blocks.length > 0 && frameWidth > 0 && frameHeight > 0) {
+        const uprightW = Math.min(frameWidth, frameHeight);
+        const uprightH = Math.max(frameWidth, frameHeight);
+        const minX = uprightW * 0.05;
+        const maxX = uprightW * 0.95;
+        const minY = uprightH * 0.28;
+        const maxY = uprightH * 0.72;
+
+        const focusedTexts: string[] = [];
+        for (const block of typed.blocks) {
+          const f = block?.blockFrame;
+          const text = block?.blockText;
+          if (!f || !text) continue;
+          const cx =
+            f.boundingCenterX !== undefined
+              ? f.boundingCenterX
+              : (f.x ?? 0) + (f.width ?? 0) / 2;
+          const cy =
+            f.boundingCenterY !== undefined
+              ? f.boundingCenterY
+              : (f.y ?? 0) + (f.height ?? 0) / 2;
+          if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY) {
+            focusedTexts.push(text);
+          }
+        }
+
+        if (focusedTexts.length > 0) {
+          onTextRecognized(focusedTexts.join('\n'));
+        }
+        return;
+      }
+
+      if (typeof typed.resultText === 'string' && typed.resultText.trim().length > 0) {
+        onTextRecognized(typed.resultText);
       }
     },
     [autoScanEnabled, onTextRecognized]
@@ -78,11 +125,11 @@ export const VisionExpiryCamera = forwardRef<
       'worklet';
       if (!autoScanEnabled) return;
       const now = Date.now();
-      if (now - lastScanTs.value < 500) return;
+      if (now - lastScanTs.value < 330) return;
       lastScanTs.value = now;
       const data = scanText(frame);
       if (data) {
-        handleWorkletText(data);
+        handleWorkletText(data, frame.width, frame.height);
       }
     },
     [autoScanEnabled, scanText, handleWorkletText, lastScanTs]

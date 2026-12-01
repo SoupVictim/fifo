@@ -70,6 +70,11 @@ export default function ScanScreen() {
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
   const autoRequestedRef = useRef(false);
   const isAutoCapturingRef = useRef(false);
+  const lastVoteRef = useRef<{ isoDate: string; count: number; ts: number }>({
+    isoDate: '',
+    count: 0,
+    ts: 0,
+  });
   const [autoScanEnabled, setAutoScanEnabled] = useState(true);
   const [showBarcodeModal, setShowBarcodeModal] = useState(false);
   const barcodeModalOpacity = useRef(new Animated.Value(0)).current;
@@ -142,6 +147,7 @@ export default function ScanScreen() {
   useEffect(() => {
     if (currentStep === 1 && !showSuccessTick) {
       isAutoCapturingRef.current = false;
+      lastVoteRef.current = { isoDate: '', count: 0, ts: 0 };
     }
   }, [currentStep, showSuccessTick]);
 
@@ -157,7 +163,17 @@ export default function ScanScreen() {
       return;
     }
     const parsed = parseExpiryDateFromText(text);
-    if (parsed) {
+    if (!parsed) return;
+
+    const now = Date.now();
+    const prev = lastVoteRef.current;
+    const isSameRecent =
+      prev.isoDate === parsed.isoDate && now - prev.ts < 2500;
+    const nextCount = isSameRecent ? prev.count + 1 : 1;
+    lastVoteRef.current = { isoDate: parsed.isoDate, count: nextCount, ts: now };
+
+    // Lock immediately on high-confidence keyword matches, or after 2 agreeing frames
+    if (parsed.confidence === 'high' || nextCount >= 2) {
       isAutoCapturingRef.current = true;
       playDateSuccessAndAdvance(parsed.isoDate, parsed.matchedText);
     }
@@ -387,7 +403,10 @@ export default function ScanScreen() {
     >
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          currentStep === 2 && styles.scrollContentStep2,
+        ]}
         keyboardShouldPersistTaps="handled"
       >
         {/* Top Bar */}
@@ -1131,11 +1150,7 @@ export default function ScanScreen() {
                 >
                   STORAGE CATEGORY
                 </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.categoryScroll}
-                >
+                <View style={styles.categoryGrid}>
                   {CATEGORIES.map((cat) => {
                     const active = category === cat.id;
                     return (
@@ -1170,7 +1185,7 @@ export default function ScanScreen() {
                       </Pressable>
                     );
                   })}
-                </ScrollView>
+                </View>
               </View>
 
               <View
@@ -1223,44 +1238,58 @@ export default function ScanScreen() {
                 </View>
               </View>
 
-              <View style={styles.step2FooterRow}>
-                <Pressable
-                  onPress={() => setCurrentStep(1)}
-                  style={({ pressed }) => [
-                    styles.backStepBtn,
-                    {
-                      backgroundColor: colors.cardAlt,
-                      borderColor: colors.borderStrong,
-                    },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.backStepBtnText,
-                      { color: colors.textSecondary },
-                    ]}
-                  >
-                    ← Scan
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={handleSaveItem}
-                  style={({ pressed }) => [
-                    styles.saveCtaBtn,
-                    { flex: 1 },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <FifoIcon name="check" size={20} color="#FFFFFF" />
-                  <Text style={styles.saveCtaText}>Save to Kitchen</Text>
-                </Pressable>
-              </View>
             </View>
           </>
         )}
       </ScrollView>
+
+      {currentStep === 2 && (
+        <View
+          style={[
+            styles.stickyFooterBar,
+            {
+              backgroundColor: colors.card,
+              borderTopColor: colors.divider,
+              paddingBottom: Math.max(insets.bottom, 10) + 68,
+            },
+          ]}
+        >
+          <View style={styles.step2FooterRow}>
+            <Pressable
+              onPress={() => setCurrentStep(1)}
+              style={({ pressed }) => [
+                styles.backStepBtn,
+                {
+                  backgroundColor: colors.cardAlt,
+                  borderColor: colors.borderStrong,
+                },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.backStepBtnText,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                ← Scan
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleSaveItem}
+              style={({ pressed }) => [
+                styles.saveCtaBtn,
+                { flex: 1 },
+                pressed && styles.pressed,
+              ]}
+            >
+              <FifoIcon name="check" size={20} color="#FFFFFF" />
+              <Text style={styles.saveCtaText}>Save to Kitchen</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
 
       {/* Step 2 Barcode Scanner Popup Modal (Fast Animated Open/Close) */}
       <Modal
@@ -1379,6 +1408,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingBottom: 120,
+  },
+  scrollContentStep2: {
+    paddingBottom: 24,
   },
   topHeader: {
     flexDirection: 'row',
@@ -1862,6 +1894,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#334155',
   },
+  stickyFooterBar: {
+    borderTopWidth: 1,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
   step2FooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2067,7 +2104,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#E2E8F0',
     marginVertical: 14,
   },
-  categoryScroll: {
+  categoryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     paddingTop: 8,
   },
