@@ -14,7 +14,8 @@ export function FloatingTabBar() {
   if (
     pathname.startsWith('/item/') ||
     pathname === '/settings' ||
-    pathname === '/notifications'
+    pathname === '/notifications' ||
+    pathname === '/onboarding'
   ) {
     return null;
   }

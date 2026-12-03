@@ -1,16 +1,24 @@
 import React, { useEffect } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { router, Slot } from 'expo-router';
+import { router, Slot, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import { FifoProvider } from '../store/FifoContext';
+import { FifoProvider, useFifo } from '../store/FifoContext';
 import { FloatingTabBar } from '../components/FloatingTabBar';
 import { useFifoTheme } from '../utils/theme';
 import { subscribeToNotificationResponses } from '../utils/notifications';
 
 function RootShell() {
+  const pathname = usePathname();
   const { isDark, colors } = useFifoTheme();
+  const { isLoaded, hasCompletedOnboarding } = useFifo();
+
+  useEffect(() => {
+    if (isLoaded && !hasCompletedOnboarding && pathname !== '/onboarding') {
+      router.replace('/onboarding');
+    }
+  }, [isLoaded, hasCompletedOnboarding, pathname]);
 
   useEffect(() => {
     const unsubscribe = subscribeToNotificationResponses((targetRoute) => {

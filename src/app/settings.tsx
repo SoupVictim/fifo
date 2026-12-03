@@ -552,6 +552,25 @@ export default function SettingsScreen() {
           </View>
         </View>
 
+        {/* Replay Onboarding Tour */}
+        <Pressable
+          onPress={() => router.push('/onboarding')}
+          style={({ pressed }) => [
+            styles.resetBtn,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              marginBottom: 10,
+            },
+            pressed && { opacity: 0.75 },
+          ]}
+        >
+          <FifoIcon name="zap" size={14} color={colors.accent} />
+          <Text style={[styles.resetBtnText, { color: colors.textSecondary }]}>
+            Replay App Tour
+          </Text>
+        </Pressable>
+
         {/* Demo Data Reset */}
         <Pressable
           onPress={async () => {

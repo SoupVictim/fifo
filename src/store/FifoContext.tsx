@@ -28,6 +28,7 @@ const STORAGE_KEYS = {
   ACTIVITY_LOG: '@fifo/activity_log_v1',
   NOTIF_PROMPTED: '@fifo/notif_prompted_v1',
   READ_ALERTS: '@fifo/read_alerts_v1',
+  ONBOARDING_DONE: '@fifo/onboarding_done_v1',
 };
 
 const DEFAULT_SETTINGS: FifoSettings = {
@@ -140,6 +141,7 @@ interface FifoContextValue {
   activityLog: ActivityLogEntry[];
   viewMode: ViewMode;
   isLoaded: boolean;
+  hasCompletedOnboarding: boolean;
   urgentAlerts: FoodItem[];
   readAlertKeys: string[];
   unreadAlertCount: number;
@@ -156,6 +158,7 @@ interface FifoContextValue {
   updateSettings: (patch: Partial<FifoSettings>) => Promise<void>;
   resetDemoData: () => Promise<void>;
   wipeAllData: () => Promise<void>;
+  completeOnboarding: (options?: { useStarterItems?: boolean }) => Promise<void>;
 }
 
 const FifoContext = createContext<FifoContextValue | undefined>(undefined);
@@ -167,20 +170,28 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
   const [viewMode, setViewModeState] = useState<ViewMode>('tiles');
   const [readAlertKeys, setReadAlertKeys] = useState<string[]>([]);
+  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(true);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     configureNotificationsHandler();
     (async () => {
       try {
-        const [rawItems, rawSettings, rawStats, rawReadAlerts, rawActivityLog] =
-          await Promise.all([
-            AsyncStorage.getItem(STORAGE_KEYS.ITEMS),
-            AsyncStorage.getItem(STORAGE_KEYS.SETTINGS),
-            AsyncStorage.getItem(STORAGE_KEYS.STATS),
-            AsyncStorage.getItem(STORAGE_KEYS.READ_ALERTS),
-            AsyncStorage.getItem(STORAGE_KEYS.ACTIVITY_LOG),
-          ]);
+        const [
+          rawItems,
+          rawSettings,
+          rawStats,
+          rawReadAlerts,
+          rawActivityLog,
+          rawOnboardingDone,
+        ] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEYS.ITEMS),
+          AsyncStorage.getItem(STORAGE_KEYS.SETTINGS),
+          AsyncStorage.getItem(STORAGE_KEYS.STATS),
+          AsyncStorage.getItem(STORAGE_KEYS.READ_ALERTS),
+          AsyncStorage.getItem(STORAGE_KEYS.ACTIVITY_LOG),
+          AsyncStorage.getItem(STORAGE_KEYS.ONBOARDING_DONE),
+        ]);
 
         if (rawReadAlerts) {
           setReadAlertKeys(JSON.parse(rawReadAlerts));
@@ -199,8 +210,14 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
           setViewModeState(parsedSettings.defaultViewMode);
         }
 
+        const isFreshInstall = !rawItems && rawOnboardingDone !== '1';
+        setHasCompletedOnboarding(!isFreshInstall);
+
         if (rawItems) {
           setItems(JSON.parse(rawItems));
+        } else if (isFreshInstall) {
+          setItems([]);
+          setStats(EMPTY_STATS);
         } else {
           const starter = createStarterItems();
           setItems(starter);
@@ -209,28 +226,6 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
 
         if (rawStats) {
           setStats({ ...DEFAULT_STATS, ...JSON.parse(rawStats) });
-        }
-
-        // Ask for OS notification permission once when the app is first opened
-        if (Platform.OS !== 'web') {
-          const alreadyPrompted = await AsyncStorage.getItem(
-            STORAGE_KEYS.NOTIF_PROMPTED
-          );
-          if (!alreadyPrompted) {
-            await AsyncStorage.setItem(STORAGE_KEYS.NOTIF_PROMPTED, '1');
-            const granted = await ensureNotificationPermissions();
-            if (!granted) {
-              const baseSettings = rawSettings
-                ? { ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) }
-                : DEFAULT_SETTINGS;
-              const updated = { ...baseSettings, notificationsEnabled: false };
-              setSettings(updated);
-              await AsyncStorage.setItem(
-                STORAGE_KEYS.SETTINGS,
-                JSON.stringify(updated)
-              );
-            }
-          }
         }
       } catch {
         setItems(createStarterItems());
@@ -623,6 +618,25 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
     }
   }, [persistItems, persistStats, persistActivityLog]);
 
+  const completeOnboarding = useCallback(
+    async (options?: { useStarterItems?: boolean }) => {
+      if (options?.useStarterItems && items.length === 0) {
+        const starter = createStarterItems();
+        await persistItems(starter);
+        await persistStats(DEFAULT_STATS);
+      } else if (!options?.useStarterItems && items.length === 0) {
+        await persistItems([]);
+      }
+      setHasCompletedOnboarding(true);
+      try {
+        await AsyncStorage.setItem(STORAGE_KEYS.ONBOARDING_DONE, '1');
+      } catch {
+        // Ignore
+      }
+    },
+    [items.length, persistItems, persistStats]
+  );
+
   const urgentAlerts = useMemo(() => {
     return items
       .filter((item) => getDaysRemaining(item.expiryDate) <= 2)
@@ -680,6 +694,7 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         activityLog,
         viewMode,
         isLoaded,
+        hasCompletedOnboarding,
         urgentAlerts,
         readAlertKeys,
         unreadAlertCount,
@@ -696,6 +711,7 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         updateSettings,
         resetDemoData,
         wipeAllData,
+        completeOnboarding,
       }}
     >
       {children}
