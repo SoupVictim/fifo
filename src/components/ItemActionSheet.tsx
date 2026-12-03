@@ -269,7 +269,7 @@ export function ItemActionSheet({
               ]}
             >
               <FifoIcon name="trash-2" size={15} color="#E11D48" />
-              <Text style={styles.tossBtnText}>Toss / Mark as Wasted</Text>
+              <Text style={styles.tossBtnText}>Discard / Mark as Wasted</Text>
             </Pressable>
           </ScrollView>
         </View>

@@ -2,6 +2,7 @@ import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { FoodCategory } from '../types/fifo';
 import { getCategoryMeta } from '../utils/categories';
+import { useFifoTheme } from '../utils/theme';
 
 interface FoodThumbnailProps {
   photoUri?: string;
@@ -14,14 +15,20 @@ export function FoodThumbnail({
   category,
   variant = 'row',
 }: FoodThumbnailProps) {
+  const { isDark } = useFifoTheme();
   const meta = getCategoryMeta(category);
+  const surfaceBg = isDark ? `${meta.accentColor}20` : meta.softBg;
+  const surfaceBorder = isDark ? `${meta.accentColor}40` : meta.borderColor;
+  const badgeBg = isDark
+    ? 'rgba(15, 23, 42, 0.86)'
+    : 'rgba(255, 255, 255, 0.92)';
 
   if (variant === 'tile') {
     return (
       <View
         style={[
           styles.tileContainer,
-          { backgroundColor: meta.softBg, borderColor: meta.borderColor },
+          { backgroundColor: surfaceBg, borderColor: surfaceBorder },
         ]}
       >
         {photoUri ? (
@@ -31,7 +38,7 @@ export function FoodThumbnail({
             <Text style={styles.tileEmoji}>{meta.emoji}</Text>
           </View>
         )}
-        <View style={styles.categoryBadgeOverlay}>
+        <View style={[styles.categoryBadgeOverlay, { backgroundColor: badgeBg }]}>
           <Text style={[styles.categoryOverlayText, { color: meta.accentColor }]}>
             {meta.label}
           </Text>
@@ -50,8 +57,8 @@ export function FoodThumbnail({
           width: dimensions,
           height: dimensions,
           borderRadius: variant === 'large' ? 18 : 15,
-          backgroundColor: meta.softBg,
-          borderColor: meta.borderColor,
+          backgroundColor: surfaceBg,
+          borderColor: surfaceBorder,
         },
       ]}
     >

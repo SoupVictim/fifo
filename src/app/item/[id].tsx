@@ -312,7 +312,7 @@ export default function ItemDetailScreen() {
     if (savedQty <= 1) {
       isLeavingRef.current = true;
       await tossExpiredItem(item.id);
-      navigateHomeWithToast(`Tossed ${item.name}`, 'Logged to Freshness stats');
+      navigateHomeWithToast(`Discarded ${item.name}`, 'Logged to Freshness stats');
       return;
     }
     setTossedCount(savedQty);
@@ -327,11 +327,11 @@ export default function ItemDetailScreen() {
     if (safeUsed > 0) {
       navigateHomeWithToast(
         `Updated ${item.name}`,
-        `${safeUsed} used • ${safeTossed} tossed`
+        `${safeUsed} used • ${safeTossed} discarded`
       );
     } else {
       navigateHomeWithToast(
-        `Tossed ${safeTossed} × ${item.name}`,
+        `Discarded ${safeTossed} × ${item.name}`,
         'Logged to Freshness stats'
       );
     }
@@ -590,11 +590,7 @@ export default function ItemDetailScreen() {
           <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
             STORAGE CATEGORY
           </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoryScroll}
-          >
+          <View style={styles.categoryGrid}>
             {CATEGORIES.map((cat) => {
               const active = category === cat.id;
               return (
@@ -629,7 +625,7 @@ export default function ItemDetailScreen() {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </View>
 
           <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
@@ -845,12 +841,12 @@ export default function ItemDetailScreen() {
             >
               <FifoIcon name="trash-2" size={17} color={colors.dangerText} />
               <Text style={[styles.actionTextRed, { color: colors.dangerText }]}>
-                {savedQty > 1 ? 'Toss / Split Pack' : 'Toss Item'}
+                {savedQty > 1 ? 'Discard / Split Pack' : 'Discard Item'}
               </Text>
             </Pressable>
           </View>
 
-          {/* Multi-item Used vs Tossed Split Panel */}
+          {/* Multi-item Used vs Discarded Split Panel */}
           {showTossSplit && savedQty > 1 && (
             <View
               style={[
@@ -864,10 +860,10 @@ export default function ItemDetailScreen() {
               <Text
                 style={[styles.tossSplitTitle, { color: colors.dangerText }]}
               >
-                Out of {savedQty} remaining, how many were tossed?
+                Out of {savedQty} remaining, how many were discarded?
               </Text>
               <Text style={[styles.tossSplitSub, { color: colors.dangerText }]}>
-                Used: {savedQty - tossedCount} • Tossed: {tossedCount}
+                Used: {savedQty - tossedCount} • Discarded: {tossedCount}
               </Text>
 
               <View style={styles.tossStepperRow}>
@@ -888,7 +884,7 @@ export default function ItemDetailScreen() {
                 <Text
                   style={[styles.tossCountValue, { color: colors.dangerText }]}
                 >
-                  {tossedCount} tossed
+                  {tossedCount} discarded
                 </Text>
                 <Pressable
                   onPress={() =>
@@ -916,7 +912,7 @@ export default function ItemDetailScreen() {
                 ]}
               >
                 <Text style={styles.confirmTossBtnText}>
-                  Confirm ({savedQty - tossedCount} used, {tossedCount} tossed)
+                  Confirm ({savedQty - tossedCount} used, {tossedCount} discarded)
                 </Text>
               </Pressable>
             </View>
@@ -1342,7 +1338,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#0F172A',
   },
-  categoryScroll: {
+  categoryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     paddingTop: 8,
   },

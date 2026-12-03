@@ -57,6 +57,19 @@ export interface WasteStats {
   frozenRescuedCount: number;
 }
 
+export type ActivityOutcome = 'used' | 'tossed' | 'frozen';
+
+export interface ActivityLogEntry {
+  id: string;
+  itemName: string;
+  brand?: string;
+  category: FoodCategory;
+  action: ActivityOutcome;
+  quantity: number;
+  /** ISO timestamp */
+  timestamp: string;
+}
+
 export interface CategoryMeta {
   id: FoodCategory;
   label: string;

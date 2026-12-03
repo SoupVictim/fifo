@@ -21,7 +21,7 @@ export function FoodItemCard({
   onPress,
   onQuickConsume,
 }: FoodItemCardProps) {
-  const { colors } = useFifoTheme();
+  const { isDark, colors } = useFifoTheme();
   const daysRemaining = getDaysRemaining(item.expiryDate);
   const categoryMeta = getCategoryMeta(item.category);
   const isFrozen = item.category === 'Frozen';
@@ -34,7 +34,7 @@ export function FoodItemCard({
         style={({ pressed }) => [
           styles.tileCard,
           { backgroundColor: colors.card, borderColor: colors.border },
-          pressed && styles.cardPressed,
+          pressed && [styles.cardPressed, { backgroundColor: colors.cardAlt }],
         ]}
       >
         <View style={styles.tileVisualWrap}>
@@ -89,7 +89,7 @@ export function FoodItemCard({
       style={({ pressed }) => [
         styles.listCard,
         { backgroundColor: colors.card, borderColor: colors.border },
-        pressed && styles.cardPressed,
+        pressed && [styles.cardPressed, { backgroundColor: colors.cardAlt }],
       ]}
     >
       <FoodThumbnail
@@ -106,7 +106,11 @@ export function FoodItemCard({
           <View
             style={[
               styles.categoryPill,
-              { backgroundColor: categoryMeta.softBg },
+              {
+                backgroundColor: isDark
+                  ? `${categoryMeta.accentColor}20`
+                  : categoryMeta.softBg,
+              },
             ]}
           >
             <Text
@@ -243,7 +247,6 @@ const styles = StyleSheet.create({
   },
   cardPressed: {
     transform: [{ scale: 0.98 }],
-    backgroundColor: '#F8FAFC',
   },
   listContent: {
     flex: 1,

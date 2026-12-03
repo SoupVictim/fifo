@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useCall
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  ActivityLogEntry,
+  ActivityOutcome,
   FifoSettings,
   FoodCategory,
   FoodHistoryEntry,
@@ -23,6 +25,7 @@ const STORAGE_KEYS = {
   ITEMS: '@fifo/items_v1',
   SETTINGS: '@fifo/settings_v1',
   STATS: '@fifo/stats_v1',
+  ACTIVITY_LOG: '@fifo/activity_log_v1',
   NOTIF_PROMPTED: '@fifo/notif_prompted_v1',
   READ_ALERTS: '@fifo/read_alerts_v1',
 };
@@ -134,6 +137,7 @@ interface FifoContextValue {
   items: FoodItem[];
   settings: FifoSettings;
   stats: WasteStats;
+  activityLog: ActivityLogEntry[];
   viewMode: ViewMode;
   isLoaded: boolean;
   urgentAlerts: FoodItem[];
@@ -160,6 +164,7 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<FoodItem[]>([]);
   const [settings, setSettings] = useState<FifoSettings>(DEFAULT_SETTINGS);
   const [stats, setStats] = useState<WasteStats>(DEFAULT_STATS);
+  const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
   const [viewMode, setViewModeState] = useState<ViewMode>('tiles');
   const [readAlertKeys, setReadAlertKeys] = useState<string[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -168,15 +173,21 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
     configureNotificationsHandler();
     (async () => {
       try {
-        const [rawItems, rawSettings, rawStats, rawReadAlerts] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_KEYS.ITEMS),
-          AsyncStorage.getItem(STORAGE_KEYS.SETTINGS),
-          AsyncStorage.getItem(STORAGE_KEYS.STATS),
-          AsyncStorage.getItem(STORAGE_KEYS.READ_ALERTS),
-        ]);
+        const [rawItems, rawSettings, rawStats, rawReadAlerts, rawActivityLog] =
+          await Promise.all([
+            AsyncStorage.getItem(STORAGE_KEYS.ITEMS),
+            AsyncStorage.getItem(STORAGE_KEYS.SETTINGS),
+            AsyncStorage.getItem(STORAGE_KEYS.STATS),
+            AsyncStorage.getItem(STORAGE_KEYS.READ_ALERTS),
+            AsyncStorage.getItem(STORAGE_KEYS.ACTIVITY_LOG),
+          ]);
 
         if (rawReadAlerts) {
           setReadAlertKeys(JSON.parse(rawReadAlerts));
+        }
+
+        if (rawActivityLog) {
+          setActivityLog(JSON.parse(rawActivityLog));
         }
 
         if (rawSettings) {
@@ -255,6 +266,38 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
       // Ignore
     }
   }, []);
+
+  const persistActivityLog = useCallback(async (next: ActivityLogEntry[]) => {
+    setActivityLog(next);
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.ACTIVITY_LOG, JSON.stringify(next));
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const appendActivityEntries = useCallback(
+    async (
+      item: FoodItem,
+      entries: { action: ActivityOutcome; quantity: number }[]
+    ) => {
+      const valid = entries.filter((e) => e.quantity > 0);
+      if (valid.length === 0) return;
+      const nowIso = new Date().toISOString();
+      const newLogs: ActivityLogEntry[] = valid.map((e, idx) => ({
+        id: `act-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        itemName: item.name,
+        brand: item.brand,
+        category: item.category,
+        action: e.action,
+        quantity: e.quantity,
+        timestamp: nowIso,
+      }));
+      const next = [...newLogs, ...activityLog].slice(0, 500);
+      await persistActivityLog(next);
+    },
+    [activityLog, persistActivityLog]
+  );
 
   const setViewMode = useCallback(
     (mode: ViewMode) => {
@@ -444,8 +487,11 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         ...stats,
         frozenRescuedCount: stats.frozenRescuedCount + 1,
       });
+      await appendActivityEntries(existing, [
+        { action: 'frozen', quantity: existing.quantity ?? 1 },
+      ]);
     },
-    [items, updateItem, stats, persistStats]
+    [items, updateItem, stats, persistStats, appendActivityEntries]
   );
 
   const consumeItem = useCallback(
@@ -485,8 +531,9 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         ...stats,
         consumedCount: stats.consumedCount + used,
       });
+      await appendActivityEntries(existing, [{ action: 'used', quantity: used }]);
     },
-    [items, persistItems, stats, persistStats]
+    [items, persistItems, stats, persistStats, appendActivityEntries]
   );
 
   const tossExpiredItem = useCallback(
@@ -503,8 +550,11 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         ...stats,
         expiredTossedCount: stats.expiredTossedCount + currentQty,
       });
+      await appendActivityEntries(existing, [
+        { action: 'tossed', quantity: currentQty },
+      ]);
     },
-    [items, persistItems, stats, persistStats]
+    [items, persistItems, stats, persistStats, appendActivityEntries]
   );
 
   const resolveMultiItem = useCallback(
@@ -534,8 +584,12 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         consumedCount: stats.consumedCount + safeUsed,
         expiredTossedCount: stats.expiredTossedCount + safeTossed,
       });
+      await appendActivityEntries(existing, [
+        { action: 'used', quantity: safeUsed },
+        { action: 'tossed', quantity: safeTossed },
+      ]);
     },
-    [items, persistItems, stats, persistStats]
+    [items, persistItems, stats, persistStats, appendActivityEntries]
   );
 
   const updateSettings = useCallback(
@@ -553,19 +607,21 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
     const starter = createStarterItems();
     await persistItems(starter);
     await persistStats(DEFAULT_STATS);
-  }, [persistItems, persistStats]);
+    await persistActivityLog([]);
+  }, [persistItems, persistStats, persistActivityLog]);
 
   const wipeAllData = useCallback(async () => {
     await cancelAllScheduledExpiryNotifications();
     await persistItems([]);
     await persistStats(EMPTY_STATS);
+    await persistActivityLog([]);
     setReadAlertKeys([]);
     try {
       await AsyncStorage.setItem(STORAGE_KEYS.READ_ALERTS, JSON.stringify([]));
     } catch {
       // Ignore
     }
-  }, [persistItems, persistStats]);
+  }, [persistItems, persistStats, persistActivityLog]);
 
   const urgentAlerts = useMemo(() => {
     return items
@@ -621,6 +677,7 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         items,
         settings,
         stats,
+        activityLog,
         viewMode,
         isLoaded,
         urgentAlerts,
