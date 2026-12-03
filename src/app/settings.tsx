@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -12,6 +13,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { FifoIcon } from '../components/FifoIcon';
+import { FloatingToast, FloatingToastData } from '../components/FloatingToast';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useFifo } from '../store/FifoContext';
@@ -31,7 +33,7 @@ const DIGEST_HOUR_OPTIONS = [
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
-  const { colors } = useFifoTheme();
+  const { isDark, colors } = useFifoTheme();
   const {
     items,
     settings,
@@ -39,20 +41,31 @@ export default function SettingsScreen() {
     setViewMode,
     updateSettings,
     resetDemoData,
+    wipeAllData,
   } = useFifo();
-  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [toast, setToast] = useState<FloatingToastData | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showWipeConfirm, setShowWipeConfirm] = useState(false);
+  const [isWiping, setIsWiping] = useState(false);
   const [accountDraft, setAccountDraft] = useState(
     settings.accountName || 'My Household'
   );
 
-  const showFeedback = (msg: string) => {
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const showFeedback = (msg: string, subtitle = 'Settings updated') => {
     if (Platform.OS !== 'web') {
       Haptics.selectionAsync().catch(() => {});
     }
-    setStatusFeedback(msg);
-    setTimeout(() => {
-      setStatusFeedback(null);
-    }, 2500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ title: msg, subtitle });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3200);
   };
 
   const handleToggleNotifications = async (val: boolean) => {
@@ -129,23 +142,6 @@ export default function SettingsScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        {statusFeedback ? (
-          <View
-            style={[
-              styles.feedbackBanner,
-              {
-                backgroundColor: colors.accentSoft,
-                borderColor: colors.accent,
-              },
-            ]}
-          >
-            <FifoIcon name="check-circle" size={16} color={colors.accent} />
-            <Text style={[styles.feedbackText, { color: colors.accentText }]}>
-              {statusFeedback}
-            </Text>
-          </View>
-        ) : null}
-
         {/* Account / Household Card */}
         <View
           style={[
@@ -573,7 +569,151 @@ export default function SettingsScreen() {
             Restore Sample Kitchen Items
           </Text>
         </Pressable>
+
+        {/* Wipe All Data to Fresh App State */}
+        <Pressable
+          onPress={() => {
+            if (Platform.OS !== 'web') {
+              Haptics.selectionAsync().catch(() => {});
+            }
+            setShowWipeConfirm(true);
+          }}
+          style={({ pressed }) => [
+            styles.wipeBtn,
+            {
+              backgroundColor: colors.dangerSoft,
+              borderColor: colors.dangerBorder,
+            },
+            pressed && { opacity: 0.8 },
+          ]}
+        >
+          <FifoIcon name="trash-2" size={15} color={colors.dangerText} />
+          <Text style={[styles.wipeBtnText, { color: colors.dangerText }]}>
+            Wipe All Kitchen Data
+          </Text>
+        </Pressable>
       </ScrollView>
+
+      {/* Themed Confirmation Modal for Wiping Data */}
+      <Modal
+        visible={showWipeConfirm}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!isWiping) setShowWipeConfirm(false);
+        }}
+      >
+        <Pressable
+          style={[
+            styles.modalBackdrop,
+            {
+              backgroundColor: isDark
+                ? 'rgba(2, 6, 23, 0.76)'
+                : 'rgba(15, 23, 42, 0.52)',
+            },
+          ]}
+          onPress={() => {
+            if (!isWiping) setShowWipeConfirm(false);
+          }}
+        >
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.modalIconBadge,
+                {
+                  backgroundColor: colors.dangerSoft,
+                  borderColor: colors.dangerBorder,
+                },
+              ]}
+            >
+              <FifoIcon name="trash-2" size={24} color={colors.dangerText} />
+            </View>
+
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              Wipe All Kitchen Data?
+            </Text>
+            <Text style={[styles.modalBody, { color: colors.textSecondary }]}>
+              This will permanently remove all {items.length}{' '}
+              {items.length === 1 ? 'tracked item' : 'tracked items'}, reset your
+              Freshness stats to zero, and clear scheduled expiry alerts. Your
+              theme and preferences will be kept.
+            </Text>
+
+            <View style={styles.modalActions}>
+              <Pressable
+                disabled={isWiping}
+                onPress={() => setShowWipeConfirm(false)}
+                style={({ pressed }) => [
+                  styles.modalCancelBtn,
+                  {
+                    backgroundColor: colors.cardAlt,
+                    borderColor: colors.borderStrong,
+                  },
+                  pressed && { opacity: 0.8 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.modalCancelText,
+                    { color: colors.textSecondary },
+                  ]}
+                >
+                  Cancel
+                </Text>
+              </Pressable>
+
+              <Pressable
+                disabled={isWiping}
+                onPress={async () => {
+                  setIsWiping(true);
+                  try {
+                    await wipeAllData();
+                    if (Platform.OS !== 'web') {
+                      Haptics.notificationAsync(
+                        Haptics.NotificationFeedbackType.Success
+                      ).catch(() => {});
+                    }
+                    setShowWipeConfirm(false);
+                    showFeedback('Kitchen data and stats wiped to a fresh state');
+                  } finally {
+                    setIsWiping(false);
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.modalConfirmBtn,
+                  pressed && { opacity: 0.85 },
+                  isWiping && { opacity: 0.65 },
+                ]}
+              >
+                <FifoIcon name="trash-2" size={16} color="#FFFFFF" />
+                <Text style={styles.modalConfirmText}>
+                  {isWiping ? 'Wiping...' : 'Yes, Wipe Data'}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Bottom Swipe-to-Dismiss Floating Notification */}
+      <FloatingToast
+        toast={toast}
+        bottomOffset={Math.max(insets.bottom, 16)}
+        onDismiss={() => {
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          setToast(null);
+        }}
+      />
     </View>
   );
 }
@@ -791,5 +931,92 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#64748B',
+  },
+  wipeBtn: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  wipeBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  modalBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 24,
+    padding: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 16,
+  },
+  modalIconBadge: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  modalTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  modalBody: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  modalCancelBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancelText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  modalConfirmBtn: {
+    flex: 1.25,
+    height: 48,
+    borderRadius: 15,
+    backgroundColor: '#DC2626',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  modalConfirmText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });

@@ -45,6 +45,12 @@ const DEFAULT_STATS: WasteStats = {
   frozenRescuedCount: 6,
 };
 
+const EMPTY_STATS: WasteStats = {
+  consumedCount: 0,
+  expiredTossedCount: 0,
+  frozenRescuedCount: 0,
+};
+
 function createStarterItems(): FoodItem[] {
   const today = getTodayIso();
   return [
@@ -145,6 +151,7 @@ interface FifoContextValue {
   resolveMultiItem: (id: string, usedCount: number, tossedCount: number) => Promise<void>;
   updateSettings: (patch: Partial<FifoSettings>) => Promise<void>;
   resetDemoData: () => Promise<void>;
+  wipeAllData: () => Promise<void>;
 }
 
 const FifoContext = createContext<FifoContextValue | undefined>(undefined);
@@ -548,6 +555,18 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
     await persistStats(DEFAULT_STATS);
   }, [persistItems, persistStats]);
 
+  const wipeAllData = useCallback(async () => {
+    await cancelAllScheduledExpiryNotifications();
+    await persistItems([]);
+    await persistStats(EMPTY_STATS);
+    setReadAlertKeys([]);
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.READ_ALERTS, JSON.stringify([]));
+    } catch {
+      // Ignore
+    }
+  }, [persistItems, persistStats]);
+
   const urgentAlerts = useMemo(() => {
     return items
       .filter((item) => getDaysRemaining(item.expiryDate) <= 2)
@@ -619,6 +638,7 @@ export function FifoProvider({ children }: { children: React.ReactNode }) {
         resolveMultiItem,
         updateSettings,
         resetDemoData,
+        wipeAllData,
       }}
     >
       {children}

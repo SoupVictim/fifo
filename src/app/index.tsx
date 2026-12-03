@@ -20,6 +20,8 @@ import { FoodCategory, FoodItem, SortOption } from '../types/fifo';
 import { CATEGORIES } from '../utils/categories';
 import { getDaysRemaining } from '../utils/dateParser';
 import { FoodItemCard } from '../components/FoodItemCard';
+import { FloatingToast, FloatingToastData } from '../components/FloatingToast';
+import { EmptyKitchenIllustration } from '../components/EmptyKitchenIllustration';
 import { useFifoTheme } from '../utils/theme';
 
 const FILTER_CATEGORIES: ('All' | FoodCategory)[] = [
@@ -118,64 +120,10 @@ export default function KitchenInventoryScreen() {
     toastTitle?: string;
     toastSub?: string;
   }>();
-  const [addedToast, setAddedToast] = useState<{
-    title: string;
-    subtitle: string;
-  } | null>(null);
-  const toastPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
-  const isDismissingToastRef = useRef(false);
-
-  const dismissToast = () => {
-    if (isDismissingToastRef.current) return;
-    isDismissingToastRef.current = true;
-    Animated.timing(toastPan, {
-      toValue: { x: 0, y: 90 },
-      duration: 180,
-      useNativeDriver: true,
-    }).start(() => {
-      setAddedToast(null);
-    });
-  };
-
-  const toastPanResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gesture) =>
-        Math.abs(gesture.dx) > 8 || gesture.dy > 8,
-      onPanResponderMove: (_, gesture) => {
-        if (isDismissingToastRef.current) return;
-        toastPan.setValue({
-          x: gesture.dx,
-          y: Math.max(0, gesture.dy),
-        });
-      },
-      onPanResponderRelease: (_, gesture) => {
-        if (isDismissingToastRef.current) return;
-        if (Math.abs(gesture.dx) > 70 || gesture.dy > 32) {
-          isDismissingToastRef.current = true;
-          const targetX =
-            Math.abs(gesture.dx) > 70 ? (gesture.dx > 0 ? 380 : -380) : 0;
-          const targetY = gesture.dy > 32 ? 110 : 0;
-          Animated.timing(toastPan, {
-            toValue: { x: targetX, y: targetY },
-            duration: 160,
-            useNativeDriver: true,
-          }).start(() => {
-            setAddedToast(null);
-          });
-        } else {
-          Animated.spring(toastPan, {
-            toValue: { x: 0, y: 0 },
-            useNativeDriver: true,
-          }).start();
-        }
-      },
-    })
-  ).current;
+  const [addedToast, setAddedToast] = useState<FloatingToastData | null>(null);
 
   useEffect(() => {
     if (params.toastTitle) {
-      isDismissingToastRef.current = false;
-      toastPan.setValue({ x: 0, y: 0 });
       setAddedToast({
         title: params.toastTitle,
         subtitle: params.toastSub || 'Saved to My Kitchen',
@@ -186,7 +134,7 @@ export default function KitchenInventoryScreen() {
       });
 
       const timer = setTimeout(() => {
-        dismissToast();
+        setAddedToast(null);
       }, 4200);
       return () => clearTimeout(timer);
     }
@@ -201,8 +149,6 @@ export default function KitchenInventoryScreen() {
         : parsedDays < 0
         ? `Expired ${Math.abs(parsedDays)}d ago`
         : `Expires in ${parsedDays} ${parsedDays === 1 ? 'day' : 'days'}`;
-      isDismissingToastRef.current = false;
-      toastPan.setValue({ x: 0, y: 0 });
       setAddedToast({
         title: `Added ${params.addedName}`,
         subtitle: sub,
@@ -210,7 +156,7 @@ export default function KitchenInventoryScreen() {
       router.setParams({ addedName: undefined, addedDays: undefined });
 
       const timer = setTimeout(() => {
-        dismissToast();
+        setAddedToast(null);
       }, 4200);
       return () => clearTimeout(timer);
     }
@@ -443,19 +389,16 @@ export default function KitchenInventoryScreen() {
               { backgroundColor: colors.card, borderColor: colors.border },
             ]}
           >
-            <View
-              style={[
-                styles.emptyIconCircle,
-                { backgroundColor: colors.accentSoft },
-              ]}
-            >
-              <FifoIcon name="camera" size={26} color={colors.accent} />
-            </View>
+            <EmptyKitchenIllustration />
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              No items found
+              {items.length === 0
+                ? 'Your fridge & pantry are empty'
+                : 'No matching items'}
             </Text>
             <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
-              Scan an expiry date or barcode to add groceries in seconds.
+              {items.length === 0
+                ? 'Nothing on the shelves right now — scan an expiry date or barcode to start tracking.'
+                : 'Try clearing your search or switching category filters to see your items.'}
             </Text>
             <Pressable
               onPress={() => router.push('/scan')}
@@ -504,40 +447,11 @@ export default function KitchenInventoryScreen() {
       </ScrollView>
 
       {/* Bottom Swipe-to-Dismiss Added Confirmation Banner */}
-      {addedToast && (
-        <Animated.View
-          {...toastPanResponder.panHandlers}
-          style={[
-            styles.addedToast,
-            {
-              bottom: Math.max(insets.bottom, 10) + 76,
-              transform: [
-                { translateX: toastPan.x },
-                { translateY: toastPan.y },
-              ],
-            },
-          ]}
-        >
-          <View style={styles.addedToastIcon}>
-            <FifoIcon name="check" size={16} color="#FFFFFF" strokeWidth={3} />
-          </View>
-          <View style={styles.addedToastBody}>
-            <Text style={styles.addedToastTitle} numberOfLines={1}>
-              {addedToast.title}
-            </Text>
-            <Text style={styles.addedToastSub}>
-              {addedToast.subtitle} • Swipe to dismiss
-            </Text>
-          </View>
-          <Pressable
-            onPress={dismissToast}
-            style={styles.addedToastClose}
-            accessibilityLabel="Dismiss notification"
-          >
-            <FifoIcon name="x" size={16} color="#A7F3D0" />
-          </Pressable>
-        </Animated.View>
-      )}
+      <FloatingToast
+        toast={addedToast}
+        bottomOffset={Math.max(insets.bottom, 10) + 76}
+        onDismiss={() => setAddedToast(null)}
+      />
 
       {/* Bottom Filter & Sort Sheet (Fast Slide-Up + Swipe-Down to Dismiss) */}
       <Modal
@@ -924,26 +838,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  emptyIconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#ECFDF5',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-  },
   emptyTitle: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
     color: '#0F172A',
+    textAlign: 'center',
   },
   emptySubtitle: {
     fontSize: 13,
     color: '#64748B',
     textAlign: 'center',
-    marginTop: 4,
-    marginBottom: 18,
+    marginTop: 6,
+    marginBottom: 20,
     lineHeight: 19,
   },
   emptyScanBtn: {
@@ -959,51 +865,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
-  },
-  addedToast: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#065F46',
-    borderWidth: 1.5,
-    borderColor: '#10B981',
-    borderRadius: 18,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.18,
-    shadowRadius: 14,
-    elevation: 10,
-    zIndex: 40,
-  },
-  addedToastIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#10B981',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addedToastBody: {
-    flex: 1,
-  },
-  addedToastTitle: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  addedToastSub: {
-    color: '#A7F3D0',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 1,
-  },
-  addedToastClose: {
-    padding: 4,
   },
   filterModalOverlay: {
     flex: 1,
